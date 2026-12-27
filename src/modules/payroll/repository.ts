@@ -24,10 +24,13 @@ export const PAYROLL_ERROR_CODES = {
 } as const;
 export type PayrollErrorCode = (typeof PAYROLL_ERROR_CODES)[keyof typeof PAYROLL_ERROR_CODES];
 
+/** A run of the month that one being added may be again. */
+export interface SameMonthRun { id: string; runDate: string; netPence: number }
+
 export class PayrollError extends Error {
   readonly name = "PayrollError";
   /** `detail` never holds an identifier: it names employees by id only. */
-  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number; lines?: Array<{ id: string; date: string; narrative: string; amount: string }>; run?: { id: string; runDate: string; netPence: number } }) {
+  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number; lines?: Array<{ id: string; date: string; narrative: string; amount: string }>; runs?: SameMonthRun[]; all?: boolean }) {
     super(code);
   }
 }

@@ -12,11 +12,11 @@ export async function POST(request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   try {
-    const body = (await readJson(request)) as { period: string; runDate: string; csv: string; replaces?: string | null };
+    const body = (await readJson(request)) as { period: string; runDate: string; csv: string; replaces?: string | string[] | null };
     return NextResponse.json(await importPayrollSummary((await context.params).businessId as BusinessId, body, actor, payrollDependencies()), { status: 201 });
   } catch (error) {
     // Not a failure: nothing was saved, and the page asks whether this file corrects that run.
-    if (error instanceof PayrollError && error.code === PAYROLL_ERROR_CODES.SUMMARY_EXISTS) return NextResponse.json({ already: error.detail!.run });
+    if (error instanceof PayrollError && error.code === PAYROLL_ERROR_CODES.SUMMARY_EXISTS) return NextResponse.json({ already: error.detail });
     return payrollErrorResponse(error);
   }
 }

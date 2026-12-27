@@ -370,9 +370,9 @@ export async function getPayRun(businessId: BusinessId, payRunId: string, actor:
 }
 
 /** The calculated runs of the month paid before this one, which its contributions are worked out on top of. */
-async function earlierRuns(context: Context, run: Pick<PayRun, "id" | "period" | "runDate" | "createdAt">, except?: string): Promise<PayRun[]> {
+async function earlierRuns(context: Context, run: Pick<PayRun, "id" | "period" | "runDate" | "createdAt">, except: readonly string[] = []): Promise<PayRun[]> {
   return (await context.payroll.listPayRuns(context.businessId, { period: run.period }))
-    .filter((other) => other.id !== run.id && other.id !== except && other.status !== "void" && other.source === "calculated" && (other.runDate < run.runDate || (other.runDate === run.runDate && other.createdAt <= run.createdAt)));
+    .filter((other) => other.id !== run.id && !except.includes(other.id) && other.status !== "void" && other.source === "calculated" && (other.runDate < run.runDate || (other.runDate === run.runDate && other.createdAt <= run.createdAt)));
 }
 
 async function calculatedLine(context: Context, payRunId: string, employee: Employee, pay: { runDate: string; grossPence: number; hours: string | null }, earlier: PayRun[]): Promise<PayLine> {
@@ -454,32 +454,89 @@ async function postRun(context: Context, run: PayRun, paidBy: string[] | undefin
   return posted;
 }
 
+/** Whether the tax and the contributions the bank paid of the month are more than these runs owe of them. */
+async function taxPaidOver(context: Context, period: string, runs: readonly PayRun[]): Promise<boolean> {
+  const { allocations } = context;
+  if (!allocations) return false;
+  const paid = async (source: string) => (await allocations.forItem(context.businessId, source, period)).reduce((total, part) => total + Math.abs(part.amountPence), 0);
+  return (await paid("itis_payment")) > runs.reduce((total, run) => total + run.itisPence, 0)
+    || (await paid("contributions_payment")) > runs.reduce((total, run) => total + run.primaryPence + run.secondaryPence, 0);
+}
+
 /**
- * A calculated run takes the place of one of its month in the books, which keeps its id and with it the payments matched to it.
- * The pay is worked out again as if the other had never been: contributions are on the whole month. The draft is cancelled.
+ * Asks about the runs of the month that pay somebody this one pays too: it may be them again, or another pay. `all`: it pays
+ * everybody they pay, and about what they add up to, more than what any one of them does, so it can only be all of them.
  */
-async function replaceRun(context: Context, draft: PayRun, replacedId: string): Promise<PayRun> {
-  const replaced = await context.payroll.getPayRun(context.businessId, replacedId);
-  if (replaced?.status !== "posted" || replaced.period !== draft.period || replaced.id === draft.id) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
-  // Both dates, before anything is written: the entry leaves the old one and enters the new one.
-  for (const date of new Set([draft.runDate, replaced.runDate])) await assertPeriodOpen(context.ledger, context.businessId, date);
-  const earlier = await earlierRuns(context, draft, replaced.id);
-  const lines: PayLine[] = [];
-  for (const { employeeId, grossPence, hours } of draft.lines) {
-    const employee = await context.payroll.getEmployee(context.businessId, employeeId);
-    if (!employee) throw new PayrollError(PAYROLL_ERROR_CODES.EMPLOYEE_NOT_FOUND);
-    lines.push(await calculatedLine(context, replaced.id, employee, { runDate: draft.runDate, grossPence, hours }, earlier));
+function asksAbout(run: Pick<PayRun, "grossPence" | "lines">, others: readonly PayRun[]): PayrollError {
+  const paid = new Set(run.lines.map((line) => line.employeeId));
+  const sum = others.reduce((total, other) => total + other.grossPence, 0);
+  const off = Math.abs(run.grossPence - sum);
+  const all = others.length === 1 || (off * 20 <= sum && others.every((other) => off < Math.abs(run.grossPence - other.grossPence) && other.lines.every((line) => paid.has(line.employeeId))));
+  return new PayrollError(PAYROLL_ERROR_CODES.SUMMARY_EXISTS, { runs: others.map(({ id, runDate, netPence }) => ({ id, runDate, netPence })), all });
+}
+
+const byPayDate = (left: PayRun, right: PayRun) => left.runDate.localeCompare(right.runDate);
+const paysSomebodyOf = (run: Pick<PayRun, "lines">) => {
+  const paid = new Set(run.lines.map((line) => line.employeeId));
+  return (other: PayRun) => other.lines.some((line) => paid.has(line.employeeId));
+};
+
+/**
+ * `run`, which has the id of one of them, takes the place of all these runs of its month: what paid any of them pays it, and
+ * the others are cancelled. Refused when that leaves the bank having paid more tax or contributions than the month owes.
+ */
+async function takePlaceOf(context: Context, run: PayRun, replaced: readonly PayRun[], sameFile: PayRun | null = null): Promise<PayRun> {
+  // The dates, before anything is written: the entries leave the old ones and enter the new one.
+  for (const date of new Set([run.runDate, ...replaced.map((other) => other.runDate)])) await assertPeriodOpen(context.ledger, context.businessId, date);
+  const beside = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).filter((other) => other.id !== run.id && !replaced.some(({ id }) => id === other.id));
+  const inBooks = replaced.filter((other) => other.status === "posted");
+  if (inBooks.length > 0 && await taxPaidOver(context, run.period, [...beside, run]) && !(await taxPaidOver(context, run.period, [...beside, ...inBooks]))) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_HAS_PAYMENTS);
+  // A cancelled run that holds this very file gives its mark to the run that takes it.
+  if (sameFile && sameFile.id !== run.id) await context.payroll.savePayRun({ ...sameFile, importChecksum: null });
+  for (const other of replaced) {
+    if (other.id === run.id) continue;
+    if (other.status === "posted") {
+      await context.wages?.move(context.businessId, other.id, run.id);
+      await context.ledger.voidSource(context.businessId, "pay_run", other.id, context.today());
+    }
+    await context.payroll.savePayRun({ ...other, status: "void" });
+    await audit(context, "payroll_run_voided", other.id, { period: other.period });
   }
-  const posted = await postRun(context, { ...replaced, runDate: draft.runDate, source: "calculated", importChecksum: null, ...totalsOf(lines), lines }, []);
-  await context.payroll.savePayRun({ ...draft, status: "void" });
+  const draft = await context.payroll.savePayRun({ ...run, status: "draft" });
+  // One in the books is there already: left as a draft, its old figures would stay there.
+  return inBooks.length > 0 ? postRun(context, draft, []) : postUnlessPaid(context, draft);
+}
+
+/**
+ * A run takes the place of others of its month in the books: the first keeps its id. The pay of a calculated one is worked out
+ * again as if they had never been: contributions are on the whole month. The draft is cancelled.
+ */
+async function replaceRuns(context: Context, draft: PayRun, ids: readonly string[]): Promise<PayRun> {
+  const replaced = (await context.payroll.listPayRuns(context.businessId, { period: draft.period, status: "posted" })).filter((run) => ids.includes(run.id)).sort(byPayDate);
+  if (replaced.length === 0 || replaced.length !== new Set(ids).size) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
+  const [first] = replaced;
+  let lines: PayLine[] = draft.lines.map((line) => ({ ...line, id: context.newId(), payRunId: first.id }));
+  if (draft.source === "calculated") {
+    const earlier = await earlierRuns(context, draft, ids);
+    lines = [];
+    for (const { employeeId, grossPence, hours } of draft.lines) {
+      const employee = await context.payroll.getEmployee(context.businessId, employeeId);
+      if (!employee) throw new PayrollError(PAYROLL_ERROR_CODES.EMPLOYEE_NOT_FOUND);
+      lines.push(await calculatedLine(context, first.id, employee, { runDate: draft.runDate, grossPence, hours }, earlier));
+    }
+  }
+  const posted = await takePlaceOf(context, { ...first, runDate: draft.runDate, source: draft.source, importChecksum: draft.importChecksum, ...totalsOf(lines), lines }, replaced, draft.importChecksum ? draft : null);
+  await context.payroll.savePayRun({ ...draft, importChecksum: null, status: "void" });
   await audit(context, "payroll_run_voided", draft.id, { period: draft.period });
   return posted;
 }
 
+/** The runs of the month this one takes the place of, or null when it is another pay. One may be given by itself. */
+const replacesSchema = z.union([z.string().min(1).max(100).transform((id) => [id]), z.array(z.string().min(1).max(100)).min(1).max(100)]).nullish();
+
 const postInputSchema = z.object({
   paidBy: z.array(z.string().min(1).max(100)).max(500).optional(),
-  /** The run of that month in the books which this one corrects, or null when it is another pay. */
-  replaces: z.string().min(1).max(100).nullish(),
+  replaces: replacesSchema,
 }).strict();
 
 /**
@@ -504,12 +561,13 @@ async function postInTurn(context: Context, payRunId: string, { paidBy, replaces
     return run;
   }
   if (run.status === "void") throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_EDITABLE);
-  if (run.source === "calculated" && replaces === undefined) {
-    const paid = new Set(run.lines.map((line) => line.employeeId));
-    const same = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).find((other) => other.lines.some((line) => paid.has(line.employeeId)));
-    if (same) throw new PayrollError(PAYROLL_ERROR_CODES.SUMMARY_EXISTS, { run: { id: same.id, runDate: same.runDate, netPence: same.netPence } });
+  if (replaces === undefined) {
+    // An import that waits asked about the runs there were then: only about later ones is it asked now.
+    const others = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).filter(paysSomebodyOf(run))
+      .filter((other) => run.source === "calculated" || (other.postedAt ?? "") > run.createdAt).sort(byPayDate);
+    if (others.length > 0) throw asksAbout(run, others);
   }
-  return replaces ? replaceRun(context, run, replaces) : postRun(context, run, paidBy);
+  return replaces ? replaceRuns(context, run, replaces) : postRun(context, run, paidBy);
 }
 
 /**
@@ -517,12 +575,8 @@ async function postInTurn(context: Context, payRunId: string, { paidBy, replaces
  * would leave that payment owed to nobody.
  */
 async function hasPayments(context: Context, run: PayRun): Promise<boolean> {
-  const { allocations } = context;
-  if (!allocations) return false;
-  const paid = async (source: string) => (await allocations.forItem(context.businessId, source, run.period)).reduce((total, part) => total + Math.abs(part.amountPence), 0);
   const others = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).filter((other) => other.id !== run.id);
-  return (await paid("itis_payment")) > others.reduce((total, other) => total + other.itisPence, 0)
-    || (await paid("contributions_payment")) > others.reduce((total, other) => total + other.primaryPence + other.secondaryPence, 0);
+  return taxPaidOver(context, run.period, others);
 }
 
 /** Reverses a posted run in the books (in the open period when its own is locked), lets go of what paid it and marks it void. */
@@ -554,16 +608,16 @@ async function postUnlessPaid(context: Context, draft: PayRun): Promise<PayRun> 
   }
 }
 
-const summaryInputSchema = z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), runDate: isoDate, csv: z.string().min(1), replaces: z.string().min(1).max(100).nullish() }).strict();
+const summaryInputSchema = z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), runDate: isoDate, csv: z.string().min(1), replaces: replacesSchema }).strict();
 
 /**
  * Posts the monthly summary of a payroll run elsewhere. Nothing is calculated: the figures are the file's.
- * The same file for the same month is the same run. Another file that pays someone a run of the month pays already, imported or
- * in the books, may be that one corrected or a second pay: without `replaces` it is asked (`SUMMARY_EXISTS`). A run's id corrects that run, which
- * keeps the payments matched to it; `null` adds another. With wages of that month already paid by the bank a new run stays a
+ * The same file for the same month is the same run. Another file that pays someone whom runs of the month pay already, imported or
+ * in the books, may be them again or a second pay: without `replaces` it is asked (`SUMMARY_EXISTS`). The runs named give their
+ * place to it, with the payments matched to them; `null` adds another. With wages of that month already paid by the bank a new run stays a
  * draft, for the owner to say which are its payment when they add it (postPayRun); one corrected was asked about before.
  */
-export async function importPayrollSummary(businessId: BusinessId, input: { period: string; runDate: string; csv: string; replaces?: string | null }, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
+export async function importPayrollSummary(businessId: BusinessId, input: { period: string; runDate: string; csv: string; replaces?: string | string[] | null }, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
   const context = await authorize(businessId, actor, dependencies, "manage_payroll");
   const header = summaryInputSchema.safeParse(input);
   if (!header.success) throw invalid();
@@ -574,11 +628,12 @@ async function importInTurn(context: Context, data: z.infer<typeof summaryInputS
   const rows = parseSummaryCsv(data.csv);
   const checksum = createHash("sha256").update(`${data.period}\n${data.csv.replace(/\r\n/g, "\n").trim()}`).digest("hex");
   const existing = await context.payroll.findImportedRun(context.businessId, checksum);
-  if (existing?.status === "draft") return postUnlessPaid(context, existing);
-  if (existing?.status === "posted" && existing.runDate === data.runDate) return existing;
   const employees = await context.payroll.listEmployees(context.businessId);
   // The file of a cancelled run, or the same file with its pay date put right, is that run again.
-  const runId = data.replaces ?? existing?.id ?? context.newId();
+  const listed = (await context.payroll.listPayRuns(context.businessId, { period: data.period })).filter((run) => run.status === "posted" || (run.source === "imported" && run.status === "draft")).sort(byPayDate);
+  const own = listed.find((run) => run.id === existing?.id);
+  const named = listed.filter((run) => data.replaces?.includes(run.id));
+  const runId = (own ?? named[0] ?? existing)?.id ?? context.newId();
   const lines: PayLine[] = rows.map((row, offset) => {
     const matches = employees.filter((employee) => employee.id === row.employee || employee.fullName === row.employee);
     if (matches.length !== 1) throw new PayrollError(PAYROLL_ERROR_CODES.IMPORT_INVALID, { row: offset + 2 });
@@ -599,17 +654,14 @@ async function importInTurn(context: Context, data: z.infer<typeof summaryInputS
     };
   });
   if (new Set(lines.map((line) => line.employeeId)).size !== lines.length) throw new PayrollError(PAYROLL_ERROR_CODES.IMPORT_INVALID);
-  const live = (await context.payroll.listPayRuns(context.businessId, { period: data.period })).filter((run) => run.status === "posted" || (run.source === "imported" && run.status === "draft"));
-  const corrected = live.find((run) => run.id === runId) ?? null;
-  if (data.replaces && !corrected) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
-  const paid = new Set(lines.map((line) => line.employeeId));
-  const same = live.find((run) => run.id !== runId && run.lines.some((line) => paid.has(line.employeeId)));
-  if (same && data.replaces === undefined) throw new PayrollError(PAYROLL_ERROR_CODES.SUMMARY_EXISTS, { run: { id: same.id, runDate: same.runDate, netPence: same.netPence } });
-  // Both dates, before anything is written: the entry leaves the old one and enters the new one.
-  for (const date of new Set([data.runDate, ...(corrected ? [corrected.runDate] : [])])) await assertPeriodOpen(context.ledger, context.businessId, date);
-  // A cancelled run that holds this very file gives its mark to the run that takes it.
-  if (existing && existing.id !== runId) await context.payroll.savePayRun({ ...existing, importChecksum: null });
-  const draft = await context.payroll.savePayRun({
+  const totals = totalsOf(lines);
+  const others = listed.filter((run) => run.id !== own?.id).filter(paysSomebodyOf({ lines }));
+  if (data.replaces === undefined && others.length > 0) throw asksAbout({ ...totals, lines }, others);
+  // The very file, with nothing left to take the place of: sent again, it is the run it made.
+  if (own && named.every((run) => run.id === own.id) && (own.status === "draft" || own.runDate === data.runDate)) return own.status === "draft" ? postUnlessPaid(context, own) : own;
+  if (!own && data.replaces && named.length !== new Set(data.replaces).size) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
+  const replaced = [...new Set([...(own ? [own] : []), ...named])];
+  const posted = await takePlaceOf(context, {
     id: runId,
     businessId: context.businessId,
     period: data.period,
@@ -617,14 +669,12 @@ async function importInTurn(context: Context, data: z.infer<typeof summaryInputS
     source: "imported",
     importChecksum: checksum,
     status: "draft",
-    ...totalsOf(lines),
+    ...totals,
     postedAt: null,
     createdBy: context.actorId,
-    createdAt: corrected?.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
+    createdAt: replaced[0]?.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     lines,
-  });
-  // A posted run being corrected is in the books already: left as a draft, its old figures would stay there.
-  const posted = corrected?.status === "posted" ? await postRun(context, draft, []) : await postUnlessPaid(context, draft);
+  }, replaced, existing);
   await audit(context, "payroll_summary_imported", posted.id, { period: posted.period, lineCount: lines.length });
   return posted;
 }

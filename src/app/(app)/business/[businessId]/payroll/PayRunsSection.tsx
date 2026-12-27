@@ -5,12 +5,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SupportedLocale } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
-import { formatDate, formatMoney, formatMonth } from "@/ui/format";
+import { formatMoney, formatMonth } from "@/ui/format";
 import { Badge, Button, ButtonLink, EmptyState, Field, focusFirstInvalid, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { FigureLink } from "../gst/FigureLink";
 import { fill, todayIso } from "../sales/money-format";
+import { AlreadyThere, type Already } from "./AlreadyThere";
 import {
   cancelledLast,
   decimalPoint,
@@ -66,8 +67,8 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
   const [runId, setRunId] = useState(() => crypto.randomUUID());
   const [acting, setActing] = useState<{ id: string; action: "post" | "void" } | null>(null);
   const [runError, setRunError] = useState<{ id: string; text: string } | null>(null);
-  /** The run of that month in the books which the one being added may correct: asked once, with the two answers. */
-  const [already, setAlready] = useState<{ id: string; run: { id: string; runDate: string; netPence: number } } | null>(null);
+  /** The runs of that month in the books which the one being added, `id`, may correct. */
+  const [already, setAlready] = useState<(Already & { id: string }) | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -116,7 +117,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
     if (agreed) await enter(run);
   };
 
-  const enter = async (run: PayRun, replaces?: string | null) => {
+  const enter = async (run: PayRun, replaces?: string[] | null) => {
     setActing({ id: run.id, action: "post" });
     setRunError(null);
     setAlready(null);
@@ -130,8 +131,8 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
     }
     setActing(null);
     if (!result.ok) { setRunError({ id: run.id, text: payrollErrorText(result.code, result, errorCopyOf(copy)) }); return; }
-    const asked = (result.json as { already?: { id: string; runDate: string; netPence: number } } | null)?.already;
-    if (asked) { setAlready({ id: run.id, run: asked }); return; }
+    const asked = (result.json as { already?: Already } | null)?.already;
+    if (asked) { setAlready({ id: run.id, ...asked }); return; }
     await reload();
     toast.show({ message: fill(text.done.posted, { month: monthOf(run) }) });
   };
@@ -168,20 +169,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
         {warnings.length > 0 ? (
           <Notice tone="warning"><ul className={styles.plain}>{warnings.map((warning) => <li key={warning.key}>{warning.text}</li>)}</ul></Notice>
         ) : null}
-        {already?.id === run.id ? (
-          <Notice
-            tone="warning"
-            title={text.already.title}
-            action={(
-              <div className="lh-actions">
-                <Button variant="primary" onClick={() => void enter(run, already.run.id)}>{text.already.replace}</Button>
-                <Button variant="quiet" onClick={() => void enter(run, null)}>{text.already.another}</Button>
-              </div>
-            )}
-          >
-            {fill(text.already.body, { date: formatDate(already.run.runDate, locale), amount: formatMoney(already.run.netPence) })}
-          </Notice>
-        ) : null}
+        {already?.id === run.id ? <AlreadyThere already={already} text={text.already} many={copy.alreadyMany} locale={locale} onAnswer={(replaces) => void enter(run, replaces)} /> : null}
         {runError?.id === run.id ? <Notice tone="error">{runError.text}</Notice> : null}
         {run.status !== "void" ? (
           <div className="lh-actions">

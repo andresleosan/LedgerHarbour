@@ -48,10 +48,14 @@ describe("the bank lines' screens", () => {
     const line = (amountPence: number, date = "2026-04-10", direction: "in" | "out" = "out") => ({ amountPence, date, direction });
     const tax = { source: "itis_payment", itemId: "2026-03", label: "2026-03", date: "2026-03-20", leftPence: -34_500 };
     const owed = [{ ...tax, source: "purchase_invoice", itemId: "i1", label: "Café Ejemplo", leftPence: -5_000 }, tax];
-    expect(payAtRisk(owed, [line(100), line(34_500)], messages.es.review)).toBe(tax);
-    expect(payAtRisk(owed, [line(34_500, "2026-03-02")], messages.es.review)).toBe(tax);
+    expect(payAtRisk(owed, [line(100), line(34_500)], messages.es.review)).toEqual([tax]);
+    expect(payAtRisk(owed, [line(34_500, "2026-03-02")], messages.es.review)).toEqual([tax]);
+    // The tax and the contributions of the month in one payment.
+    const contributions = { ...tax, source: "contributions_payment", leftPence: -20_000 };
+    expect(payAtRisk([...owed, contributions], [line(54_500)], messages.es.review)).toEqual([tax, contributions]);
+    expect(payAtRisk([tax, { ...contributions, itemId: "2026-02", label: "2026-02" }], [line(54_500)], messages.es.review)).toEqual([]);
     // Another amount, money in, an invoice, or a payment from before the month began.
-    for (const other of [line(34_499), line(34_500, "2026-04-10", "in"), line(5_000), line(34_500, "2026-02-27")]) expect(payAtRisk(owed, [other], messages.es.review)).toBeUndefined();
+    for (const other of [line(34_499), line(34_500, "2026-04-10", "in"), line(5_000), line(34_500, "2026-02-27")]) expect(payAtRisk(owed, [other], messages.es.review)).toEqual([]);
   });
 
   it("keeps a filed line at the place it had, also when the one after it is filed next", () => {

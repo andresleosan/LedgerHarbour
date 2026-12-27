@@ -1351,6 +1351,7 @@
     "delete": "Delete the line",
     "twiceTitle": "This may count twice",
     "twiceBody": "It is exactly what you owe for “{what}”, which is already in your books. Under a category it would count again and you would still owe it.",
+    "twiceAnd": "” and “",
     "twiceGoOn": "Save it anyway",
     "twiceBack": "Go back",
     "deleteTitle": "Delete this statement line?",

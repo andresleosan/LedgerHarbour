@@ -169,6 +169,13 @@
     "below_minimum_earnings": "Earnings are below the social security minimum: no contributions.",
     "director_class_2": "Owner-director: no employee social security is calculated."
   },
+  "alreadyMany": {
+    "title": "That month already has {count} pay runs",
+    "body": "They add up to {amount} and pay the same people. Does this one replace them?",
+    "which": "They add up to {amount}. Which ones does this one replace?",
+    "replace": "Replace all {count}",
+    "only": "Only the one of {date}: {amount}"
+  },
   "import": {
     "already": {
       "title": "That month already has a pay run",

@@ -343,14 +343,14 @@ it("a payroll summary imported again, corrected, takes the place of the first on
   l = await lab("E");
   for (const fullName of ["Alex Invented", "Sam Invented"]) await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName, payBasis: "salary", monthlySalary: "1900.00" });
   const csv = (gross: string, net: string, name = "Alex Invented") => `employee,gross,itis,primary,secondary,net\n${name},${gross},100.00,50.00,60.00,${net}\n`;
-  interface Answer { id?: string; status?: string; already?: { id: string; runDate: string; netPence: number } }
+  interface Answer { id?: string; status?: string; already?: { runs: Array<{ id: string; runDate: string; netPence: number }>; all: boolean } }
   const send = (text: string, over: { runDate?: string; replaces?: string | null } = {}) => l!.w.ok<Answer>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: text, ...over });
   const wages = async () => (await balances(l!))["expense.wages"];
   const first = await send(csv("1000.00", "850.00"));
   await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -85_000 }]);
   await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "ALEX PAY")).id, parts: [{ source: "net_pay", itemId: first.id, amountPence: 85_000 }] });
 
-  expect(await send(csv("1100.00", "950.00"))).toEqual({ already: { id: first.id, runDate: "2026-03-31", netPence: 85_000 } });
+  expect(await send(csv("1100.00", "950.00"))).toEqual({ already: { runs: [{ id: first.id, runDate: "2026-03-31", netPence: 85_000 }], all: true } });
   expect(await wages()).toBe(100_000);
   // One tap: it takes the place of the first, and what the bank paid stays matched to it.
   expect((await send(csv("1100.00", "950.00"), { replaces: first.id })).id).toBe(first.id);
@@ -370,7 +370,7 @@ it("a payroll summary of a month whose pay was worked out in the app is asked ab
   await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -run.netPence }]);
   await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "WAGES P ONE")).id, parts: [{ source: "net_pay", itemId: run.id, amountPence: run.netPence }] });
   const before = await balances(l);
-  expect(await send()).toEqual({ already: { id: run.id, runDate: "2026-03-20", netPence: run.netPence } });
+  expect(await send()).toEqual({ already: { runs: [{ id: run.id, runDate: "2026-03-20", netPence: run.netPence }], all: true } });
   expect(await balances(l)).toEqual(before);
   expect(await send({ replaces: run.id })).toMatchObject({ id: run.id, status: "posted", source: "imported" });
   expect((await balances(l))["expense.wages"]).toBe(60_000);
@@ -379,6 +379,57 @@ it("a payroll summary of a month whose pay was worked out in the app is asked ab
   const april = { period: "2026-04", runDate: "2026-04-30", csv: `employee,gross,itis,primary,secondary,net\n${run.lines[0].employeeId},700.00,100.00,50.00,60.00,550.00\n` };
   expect(await l.w.ok("POST", `${l.w.base}/payroll/imports`, april)).toMatchObject({ status: "posted" });
   expect((await balances(l))["expense.wages"]).toBe(130_000);
+});
+
+/** Two runs of £500 to one person in March, each paid by the bank, and the summary of another payroll for that month. */
+async function twoHalves(of: Lab) {
+  const first = await postedRun(of, ["500.00"]);
+  const employeeId = first.lines[0].employeeId;
+  const second = await of.w.ok<typeof first>("POST", `${of.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-27", lines: [{ employeeId }] });
+  await of.w.ok("POST", `${of.w.base}/payroll/runs/${second.id}/post`, { replaces: null });
+  const sum = (key: "netPence" | "itisPence" | "primaryPence" | "secondaryPence") => first[key] + second[key];
+  await statement(of, "2026-03-01", "2026-04-30", [{ date: "2026-03-20", narrative: "PAY ONE", amountPence: -first.netPence }, { date: "2026-03-27", narrative: "PAY TWO", amountPence: -second.netPence }, { date: "2026-04-10", narrative: "TAX PAY", amountPence: -sum("itisPence") }]);
+  for (const [narrative, source, itemId, amountPence] of [["PAY ONE", "net_pay", first.id, first.netPence], ["PAY TWO", "net_pay", second.id, second.netPence], ["TAX PAY", "itis_payment", "2026-03", sum("itisPence")]] as const)
+    await of.w.ok("POST", `${of.w.base}/bank/allocations`, { movementId: (await movementCalled(of, narrative)).id, parts: [{ source, itemId, amountPence }] });
+  const body = (gross: number, itis = sum("itisPence"), over: object = {}) => ({ period: "2026-03", runDate: "2026-03-31", csv: `employee,gross,itis,primary,secondary,net\n${employeeId},${[gross, itis, sum("primaryPence"), sum("secondaryPence"), gross - itis - sum("primaryPence")].map((pence) => (pence / 100).toFixed(2)).join(",")}\n`, ...over });
+  const send = (...given: Parameters<typeof body>) => of.w.call<{ id?: string; status?: string; already?: { runs: Array<{ id: string }>; all: boolean }; error?: { code: string } }>("POST", `${of.w.base}/payroll/imports`, body(...given));
+  const live = async () => (await of.w.ok<{ runs: Array<{ id: string; status: string }> }>("GET", `${of.w.base}/payroll/runs`)).runs.filter((run) => run.status !== "void").map((run) => run.id);
+  return { first, second, send, live, itis: sum("itisPence") };
+}
+
+it("a summary of the whole month takes the place of its two runs at once, with what paid them", async () => {
+  l = await lab("E");
+  const { first, second, send, live, itis } = await twoHalves(l);
+  const before = await balances(l);
+  expect(before["expense.wages"]).toBe(100_000);
+  expect((await send(100_000)).body).toEqual({ already: { runs: [{ id: first.id, runDate: "2026-03-20", netPence: first.netPence }, { id: second.id, runDate: "2026-03-27", netPence: second.netPence }], all: true } });
+  expect(await balances(l)).toEqual(before);
+  // The tax was paid already: a summary that owes less of it would leave that payment owed to nobody.
+  expect(await send(100_000, itis - 1_000, { replaces: [first.id, second.id] })).toMatchObject({ status: 409, body: { error: { code: "PAY_RUN_HAS_PAYMENTS" } } });
+  expect(await balances(l)).toEqual(before);
+  expect((await send(100_000, itis, { replaces: [first.id, second.id] })).body).toMatchObject({ id: first.id, status: "posted" });
+  // The same figures, paid by the same lines: nothing is owed and nothing waits.
+  expect(await balances(l)).toEqual(before);
+  expect(await live()).toEqual([first.id]);
+  expect((await review(l)).total).toBe(0);
+  expect((await l.w.ok<Array<{ source: string }>>("GET", `${l.w.base}/bank/open-items`)).filter((item) => ["net_pay", "itis_payment"].includes(item.source))).toEqual([]);
+  // Sent again, also with its answer, it is that run.
+  for (const over of [{}, { replaces: [first.id, second.id] }]) expect((await send(100_000, itis, over)).body).toMatchObject({ id: first.id });
+  expect(await balances(l)).toEqual(before);
+});
+
+it("a summary that may be of one run of the month or of all of them is said by the owner, and never doubles in silence", async () => {
+  l = await lab("E");
+  const { first, second, send, live, itis } = await twoHalves(l);
+  expect((await send(60_000)).body.already).toMatchObject({ runs: [{ id: first.id }, { id: second.id }], all: false });
+  expect((await send(60_000, itis, { replaces: second.id })).body).toMatchObject({ id: second.id, status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(110_000);
+  // The same file again: the run beside it is asked about, and answered it goes into this one with its payment.
+  expect((await send(60_000)).body.already).toMatchObject({ runs: [{ id: first.id }] });
+  expect((await send(60_000, itis, { replaces: null })).body).toMatchObject({ id: second.id });
+  expect((await send(60_000, itis, { replaces: [first.id] })).body).toMatchObject({ id: second.id, status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(60_000);
+  expect(await live()).toEqual([second.id]);
 });
 
 it("a payroll summary corrected is put right in the books at once, with wages of the month already in the bank", async () => {
@@ -682,7 +733,7 @@ it("a month of pay calculated again and added again is asked about once, and a s
   const again = await draft();
   // On top of the other pay of the month its contributions are higher: it is worked out as a second pay until somebody says that it is not.
   expect(again.primaryPence).toBeGreaterThan(first.primaryPence);
-  expect(await add(again.id)).toEqual({ already: { id: first.id, runDate: "2026-03-20", netPence: first.netPence } });
+  expect(await add(again.id)).toEqual({ already: { runs: [{ id: first.id, runDate: "2026-03-20", netPence: first.netPence }], all: true } });
   expect(await balances(l)).toEqual(before);
   // It is that one: it takes its place, with its own payment still on it.
   expect(await add(again.id, { replaces: first.id })).toMatchObject({ id: first.id, status: "posted" });

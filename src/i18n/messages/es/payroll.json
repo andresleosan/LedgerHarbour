@@ -169,6 +169,13 @@
     "below_minimum_earnings": "Los ingresos están por debajo del mínimo de seguridad social: sin cotizaciones.",
     "director_class_2": "Administrador y propietario: no se calcula seguridad social del empleado."
   },
+  "alreadyMany": {
+    "title": "Ya hay {count} nóminas de ese mes",
+    "body": "Suman {amount} y pagan a la misma gente. ¿Esta las sustituye?",
+    "which": "Suman {amount}. ¿A cuáles sustituye esta?",
+    "replace": "Sustituir las {count}",
+    "only": "Solo la del {date}: {amount}"
+  },
   "import": {
     "already": {
       "title": "Ya hay una nómina de ese mes",
