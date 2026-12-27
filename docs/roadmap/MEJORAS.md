@@ -23,17 +23,12 @@ Repasada el 2026-12-17: las tres pasaron a fichas. El margen de la prueba de inv
 
 Repasada el 2026-12-19: las dos carreras al colocar una línea (dos pestañas en «Por revisar»; un traspaso contra una asignación) pasaron a LH-088, que pide un plan y claude-fable-5-2; el cuelgue de la verificación de lote, a LH-089; los asientos de traspaso sin lados tras un fallo del manejador, a LH-090; los traspasos de días distintos, a LH-091, que espera al contable; borrar un movimiento que cubre el extracto, a LH-092; las cuatro de la lectura de extractos en PDF, a LH-093, que espera a LH-080. La de la bandeja que borraba la categoría elegida se arregló dentro de LH-080, porque confirmar un PDF recargaba la bandeja también en producción.
 
-- [LH-098] Anular una factura cuando su pago ya respondió a una línea del extracto deja el banco sin ese dinero · la línea no vuelve a «Por revisar» (caso 14 de `revision-cuentas.md`); toca la decisión 3 de `b-deshacer.md` · 2026-12-25
+- [LH-098] Si solo parte de lo pagado de una factura está archivado como gasto y se marca como pagada entera, no pregunta por esa parte · haría falta un estado «pagada en parte» · 2026-12-27
+- [LH-098] Si la app se corta justo al corregir una factura a otras categorías con el mismo total, el apunte viejo no se detecta al abrir Inicio · importes, día y cuenta sí se corrigen solos · 2026-12-27
+- [LH-098] Una factura anulada antes del 27-12-2026 cuyo pago respondía a una línea del extracto no recupera esa línea sola · 2026-12-27
+- [LH-098] Si un resumen de nóminas sustituye a la nómina del mes y se deja a alguien fuera, su sueldo sale sin avisar · 2026-12-27
+- [LH-098] «Cash takings» se guarda en inglés y así sale en Actividad · 2026-12-27
 - [LH-098] Factura en euros pagada cuando su mes ya está cerrado: la diferencia de cambio queda como deuda para siempre · caso 17 de `revision-cuentas.md` · 2026-12-25
-- [LH-098] Un corte de la app justo al casar una línea o al cambiar un importe deja el apunte viejo; solo lo dice el cierre · lo anulado y lo deshecho ya se arregla solo al abrir Inicio, esto no: habría que comparar importes (`ledgerGaps`) · 2026-12-25
-- [LH-098] Dos personas que cambian a la vez cómo se pagó la misma factura dejan los libros mal hasta que alguien abre Inicio, pasado un minuto · leer y anotar dentro del turno del negocio lo evitaría (`ledger-posting.ts`) · 2026-12-25
-- [LH-098] Importar un resumen de nóminas cuando ya hay una nómina calculada de ese mes no pregunta si es la misma · puede contar los sueldos dos veces · 2026-12-25
 - [LH-098] Impuesto o cotizaciones pagados y archivados antes de añadir la nómina no se proponen como su pago, y si la nómina se corrige a menos, lo pagado de más no avisa · 2026-12-25
 - [LH-098] Un bien cuya factura se anuló con el año ya aprobado no vuelve al registro si se aprueba otra vez con fecha del año abierto · 2026-12-25
 - [LH-098] «Es un préstamo» no se ofrece al clasificar la cuota, y el paquete del contable se contradice en algunos detalles · hallazgos 8 y 10 de `revision-duenio.md` · 2026-12-25
-- [LH-098] El aviso de una factura de venta cobrada manda a «la página del banco», donde ese cobro no se puede deshacer · `INVOICE_HAS_RECEIPTS` · 2026-12-25
-- [LH-098] En las pruebas de aceptación, si coinciden varios `import()`, `vi.mock` da a algunos una base vacía · las de «dos personas a la vez» pueden engañar; el remedio (cambiar el módulo de verdad en la configuración de vitest) está descrito en `revision-cuentas.md` · 2026-12-25
-- [LH-098] Borrar en Movimientos el efectivo de una caja y no anular después sus cobros deja la venta sin su dinero, y nadie lo dice · el aviso debería enlazar con los cobros (`MovementsClient.tsx`) · 2026-12-25
-- [LH-098] Si el dueño rechaza la propuesta y archiva el impuesto de la nómina como «Sueldos», cuenta dos veces sin aviso · 2026-12-25
-- [LH-098] Detalles de pantalla: dos botones verdes en la nómina repetida, título «Pago» vacío en una factura anulada, «1 con problemas» al subir un CSV, y una factura pagada en dos veces dice un solo pago · `revision-final.md` · 2026-12-25
-- [LH-098] Un pago a trozos ya archivado como compra, y después «Marcar como pagada» en su factura, apunta el total otra vez sin preguntar · desde «Por revisar» ya se puede elegir la factura; esta otra vía pide un estado «pagada en parte» · 2026-12-25
