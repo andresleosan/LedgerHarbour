@@ -35,8 +35,10 @@ export async function paymentLines(data: BankData, businessId: BusinessId, query
   const fits = (await movementsInRange(data, businessId, query, query.accountId)).filter((movement) =>
     movement.origin !== "invoice" && !isTakingsCash(movement) && movement.transferGroupId === null && (movement.kind ?? "ordinary") === "ordinary"
     && (penceOf(movement) === query.pence || (query.parts === true && Math.sign(penceOf(movement)) === Math.sign(query.pence) && Math.abs(penceOf(movement)) < Math.abs(query.pence))) && (!query.filed || movement.headingId !== null));
+  // There may be hundreds of smaller ones: what each pays is asked at once.
+  const paying = query.parts ? new Set((await data.bank.listAllocations(businessId)).map((row) => row.movementId)) : null;
   const free: Movement[] = [];
-  for (const movement of fits) if ((await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length === 0) free.push(movement);
+  for (const movement of fits) if (paying ? !paying.has(movement.id) : (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length === 0) free.push(movement);
   return free.sort((left, right) => left.movementDate.localeCompare(right.movementDate) || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
 }
 

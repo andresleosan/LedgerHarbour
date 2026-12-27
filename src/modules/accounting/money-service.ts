@@ -468,19 +468,33 @@ export async function removeInvoiceMovements(context: MovementWriteContext, invo
 }
 
 /**
+ * The payment of an invoice that the import took for a line of the bank, of all it ever had in creation order: it marked every part,
+ * so together they are the line. A later one in its place has its own part of each category, written once these were gone.
+ */
+function answeredPayment(all: readonly Movement[], answer: string): Movement[] {
+  const marked = all.filter((movement) => movement.sourceRef === answer);
+  const gone = marked[0]?.deletedAt ?? null;
+  const next = marked.findIndex((movement, index) => marked.slice(0, index).some((earlier) => earlier.headingId === movement.headingId) || (gone !== null && movement.createdAt > gone));
+  return next === -1 ? marked : marked.slice(0, next);
+}
+const penceOfAll = (movements: ReadonlyArray<Pick<Movement, "amount">>): number => movements.reduce((sum, movement) => sum + parsePounds(movement.amount), 0);
+
+/**
  * Internal: replaces the invoice's live movements with `rows` (origin forced to invoice). A bank line that an earlier payment of the
- * same account and amount answered (`sourceRef`) is answered by the one in its place: the next equal line is another payment.
+ * same account and amount answered (`sourceRef`) is answered by the one in its place, all its parts: the next equal line is another payment.
  */
 export async function replaceInvoiceMovements(context: MovementWriteContext, invoiceId: string, rows: Omit<InternalMovementInput, "origin" | "sourceInvoiceId" | "sourceRef">[]): Promise<Movement[]> {
+  const live = await context.money.listInvoiceMovements(context.businessId, invoiceId);
   await removeInvoiceMovements(context, invoiceId);
   if (!Array.isArray(rows)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
-  const answered = rows.length === 0 ? [] : (await context.money.listInvoiceMovements(context.businessId, invoiceId, true)).filter((movement) => movement.sourceRef !== null);
-  const free = new Map(answered.map((movement) => [JSON.stringify([movement.sourceRef, movement.moneyAccountId, movement.amount]), movement]));
-  return createMovementsInTransaction(context, rows.map((row) => {
-    const [key, replaced] = [...free].find(([, movement]) => movement.moneyAccountId === row.accountId && movement.amount === amount(row.amount, false)) ?? [];
-    if (key) free.delete(key);
-    return { ...row, sourceRef: replaced?.sourceRef ?? null, origin: "invoice", sourceInvoiceId: invoiceId };
-  }));
+  const all = rows.length === 0 ? [] : await context.money.listInvoiceMovements(context.businessId, invoiceId, true);
+  const total = penceOfAll(rows.map((row) => ({ amount: amount(row.amount, false) })));
+  // The one it had until now, before any that an earlier payment had.
+  const sourceRef = [...live, ...all].map((movement) => movement.sourceRef).find((answer) => {
+    const payment = answer === null ? [] : answeredPayment(all, answer);
+    return payment.length > 0 && penceOfAll(payment) === total && rows.every((row) => row.accountId === payment[0].moneyAccountId);
+  }) ?? null;
+  return createMovementsInTransaction(context, rows.map((row) => ({ ...row, sourceRef, origin: "invoice", sourceInvoiceId: invoiceId })));
 }
 
 /**
@@ -496,16 +510,20 @@ export async function restoreAnsweredLines(context: MovementWriteContext, invoic
     await assertMovementDateOpen(context, date);
     const year = (await context.money.listYears(context.businessId)).find((stored) => stored.startDate <= date && date <= stored.endDate);
     if (year?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
-    const { businessId, moneyAccountId, narrative } = answeredBy[0];
+    const { businessId } = context;
+    const all = await context.money.listInvoiceMovements(businessId, invoiceId, true);
+    // Whole, also when what stands in its place kept the mark of only some of its parts.
+    const payment = answeredPayment(all, answer);
+    const [{ moneyAccountId, narrative }] = answeredBy;
     // None of the invoice's answers it any more, the ones taken out before included: a later payment would take the mark from them (replaceInvoiceMovements).
-    for (const movement of await context.money.listInvoiceMovements(businessId, invoiceId, true)) {
+    for (const movement of all) {
       if (movement.sourceRef === answer) await context.money.updateMovement({ ...movement, sourceRef: answer.slice(0, -mark.length) || null }, businessId);
     }
     if ((await context.money.listMovements(businessId, year.id, moneyAccountId)).some((movement) => movement.origin === "statement" && movement.sourceRef === sourceRef)) continue;
     const now = new Date().toISOString();
     const line = await context.money.createMovement({
       id: randomUUID(), businessId, financialYearId: year.id, moneyAccountId, movementDate: date, narrative, headingId: null,
-      amount: formatPence(answeredBy.reduce((sum, movement) => sum + parsePounds(movement.amount), 0)), origin: "statement",
+      amount: formatPence(penceOfAll(payment)), origin: "statement",
       sourceInvoiceId: null, sourceRef, transferGroupId: null, deletedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now,
     });
     await appendAudit(context, movementAudit("movement_created", line));

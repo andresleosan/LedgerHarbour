@@ -497,6 +497,8 @@
     "bodyBefore": "Before it went back to review, this bank payment was the one that paid this invoice. If it still is, the cost is counted once.",
     "titleParts": "Did these payments pay it?",
     "bodyParts": "There are already several payments to this supplier that add up to this amount. If they are this invoice's, the cost is counted once.",
+    "bodyBeforeParts": "Before it went back to review, these payments were the ones that paid this invoice. If they still are, the cost is counted once.",
+    "bodyEither": "There is already a payment for this amount, and others to this supplier that add up to it. If any is this invoice's, the cost is counted once.",
     "noneOther": "None of these: it is another payment",
     "noneUnpaid": "No, it is still to be paid",
     "confirm": "Approve",

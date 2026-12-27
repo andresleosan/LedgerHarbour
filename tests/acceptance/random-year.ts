@@ -201,6 +201,8 @@ export class Machine {
         answer = await approveWith({ bankLine: same ? left.id : "none" });
         if (same) line = left;
       }
+      // Several that paid it together before, filed since: they are something else now.
+      if (asked && !line && !left) answer = await approveWith({ bankLine: "none" });
       if (answer.status >= 300) return `refused ${answer.status}`;
       if (this.isLocked(p.date)) return "FAIL: approved with a date in a closed month";
       if (line) {
