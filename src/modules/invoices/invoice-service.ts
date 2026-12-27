@@ -1046,7 +1046,7 @@ export async function writeInvoiceMovements(
     return asInvoiceError(async () => {
       const gone = await resolved.money.listInvoiceMovements(invoice.businessId, invoice.id);
       await replaceInvoiceMovements(context, invoice.id, []);
-      return restoreAnsweredLines(context, gone);
+      return restoreAnsweredLines(context, invoice.id, gone);
     });
   }
   const lines = await resolved.codings.list(invoice.businessId, invoice.id);

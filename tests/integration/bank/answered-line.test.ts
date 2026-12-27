@@ -89,6 +89,23 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the line of the bank 
     await lineIsBack();
   });
 
+  it("comes back once, however many times the payment was saved before and after", async () => {
+    expect((await pay(paidFrom(books, "2026-03-21", "100.00"))).status).toBe(200);
+    expect((await pay({ status: "unpaid" })).status).toBe(200);
+    expect((await pay(paidFrom(books, "2026-03-20", "100.00", { bankLine: "none" }))).status).toBe(200);
+    expect((await live()).filter((movement) => movement.origin === "invoice").map((movement) => movement.sourceRef)).toEqual([null, null]);
+    await w.ok("POST", `/api/invoices/${invoice.id}/void`, {});
+    await lineIsBack();
+  });
+
+  it("is not corrected when the bank's day is in a period already filed", async () => {
+    const periods = w.persistence.profileRepository;
+    await periods.syncPeriods(w.businessId, [{ kind: "gst_return", frequency: "quarterly", periodKey: "2026-Q1", periodStart: "2026-03-22", periodEnd: "2026-03-31", dueDate: "2026-04-30" }]);
+    await periods.updatePeriod(w.businessId, (await periods.findPeriod(w.businessId, "gst_return", "2026-Q1"))!.id, { status: "filed" });
+    expect((await w.call<Refusal>("POST", `/api/invoices/${invoice.id}/correct`, { seen: (await now()).updatedAt })).body.error?.code).toBe("CORRECTION_FILED");
+    expect(await live()).toHaveLength(2);
+  });
+
   it("refuses it all when the bank's day is in a closed month", async () => {
     await w.ok("POST", `${w.base}/ledger/locks`, { from: "2026-03-22", to: "2026-03-31", kind: "month", reason: "closed" });
     const before = await balancesOf(w);
