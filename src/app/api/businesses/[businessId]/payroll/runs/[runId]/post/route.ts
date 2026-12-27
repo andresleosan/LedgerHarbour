@@ -16,7 +16,7 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json(await postPayRun(businessId as BusinessId, runId, actor, payrollDependencies(), await readJson(request) ?? {}));
   } catch (error) {
     // Not a failure: nothing was saved, and the page asks whether this run corrects that one.
-    if (error instanceof PayrollError && error.code === PAYROLL_ERROR_CODES.SUMMARY_EXISTS) return NextResponse.json({ already: error.detail!.run });
+    if (error instanceof PayrollError && error.code === PAYROLL_ERROR_CODES.SUMMARY_EXISTS) return NextResponse.json({ already: error.detail });
     return payrollErrorResponse(error);
   }
 }

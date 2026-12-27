@@ -117,7 +117,7 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   const summary = page.getByRole("form", { name: "¿Ya haces la nómina en otro sitio?" });
   await summary.getByLabel("Mes").fill(`${year}-03`);
   await summary.getByLabel(/^Fecha/).fill(`${year}-03-31`);
-  await summary.locator("textarea").fill("employee,gross,itis,primary,secondary,net\nMarta Example,950.00,100.00,50.00,60.00,800.00");
+  await summary.locator("textarea").fill("employee,gross,itis,primary,secondary,net\nMarta Example,950.00,352.00,50.00,60.00,548.00");
   await summary.getByRole("button").last().click();
   await expect(summary).toContainText("Ya hay una nómina de ese mes");
   await shot(page, "resumen-repetido-390");
@@ -125,4 +125,29 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await shot(page, "resumen-repetido-1280");
   await summary.getByRole("button", { name: "Sí, sustituirla" }).click();
   await expect.poll(async () => (await api<{ runs: Array<{ id: string; status: string; source: string }> }>(page, `${base}/payroll/runs`, "GET")).runs.map((one) => [one.id === run.id, one.status, one.source])).toEqual([[true, "posted", "imported"], [false, "void", "calculated"]]);
+
+  // Two runs of the month: what is like both of them takes the place of the two; what may be of one is said by the owner.
+  const second = await api<{ id: string; itisPence: number; netPence: number }>(page, `${base}/payroll/runs`, "POST", month);
+  await api(page, `${base}/payroll/runs/${second.id}/post`, "POST", { replaces: null });
+  const add = async (marta: string, john: string) => {
+    await summary.locator("textarea").fill(`employee,gross,itis,primary,secondary,net\n${marta}\n${john}`);
+    await summary.getByRole("button", { name: "Añadir el resumen" }).click();
+    await expect(summary).toContainText("Ya hay 2 nóminas de ese mes");
+  };
+  const look = async (name: string) => {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await shot(page, `${name}-${width}`);
+    }
+  };
+  await add("Marta Example,800.00,300.00,50.00,60.00,450.00", "John Example,700.00,300.00,40.00,50.00,360.00");
+  await expect(summary.getByRole("button", { name: /^Solo la del/ })).toHaveCount(2);
+  await look("resumen-dudoso");
+  await add("Marta Example,1850.00,500.00,110.00,120.00,1240.00", "John Example,700.00,204.00,40.00,50.00,456.00");
+  await expect(summary.getByRole("button", { name: /^Solo la del/ })).toHaveCount(0);
+  await look("resumen-de-todas");
+  await summary.getByRole("button", { name: "Sustituir las 2" }).click();
+  const posted = async () => (await api<{ runs: Array<{ id: string; status: string; grossPence: number }> }>(page, `${base}/payroll/runs`, "GET")).runs.filter((one) => one.status === "posted").map((one) => [one.id === run.id, one.grossPence]);
+  await expect.poll(posted).toEqual([[true, 255_000]]);
 });

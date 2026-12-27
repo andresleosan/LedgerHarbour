@@ -77,6 +77,15 @@ async function trim(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, 
   }
 }
 
+/** What paid a run pays the one of its month that takes its place. The books do not change: both owe it to the staff. */
+async function move(books: WageBooks, businessId: BusinessId, fromId: string, toId: string): Promise<void> {
+  const there = new Map((await books.bank.listAllocationsForItem(businessId, NET_PAY, toId)).map((row) => [row.movementId, row.amountPence]));
+  for (const row of await books.bank.listAllocationsForItem(businessId, NET_PAY, fromId)) {
+    await books.bank.deleteAllocation(businessId, row.id);
+    await books.bank.saveAllocation({ ...row, itemId: toId, amountPence: row.amountPence + (there.get(row.movementId) ?? 0) });
+  }
+}
+
 /** A cancelled run is paid by nothing: each payment filed as wages is wages again, and what had another category for the rest of it waits. */
 async function release(books: WageBooks, businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void> {
   const paidBy = new Set((await books.bank.listAllocationsForItem(businessId, NET_PAY, payRunId)).map((allocation) => allocation.movementId));
@@ -100,6 +109,7 @@ export function wagePayments(persistence: PersistenceContext): WagePayments {
     filed: async (businessId, run) => (await filedAsWages(books, businessId, run)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount })),
     join: (businessId, run, movementIds, actorId) => join(books, businessId, run, movementIds, actorId),
     trim: (businessId, run, actorId) => trim(books, businessId, run, actorId),
+    move: (businessId, fromId, toId) => move(books, businessId, fromId, toId),
     release: (businessId, payRunId, actorId) => release(books, businessId, payRunId, actorId),
     settling: (businessId, operation) => money.transaction(() => bank.settling(businessId, operation)),
   };
