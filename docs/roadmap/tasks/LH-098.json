@@ -22,14 +22,16 @@
     "src/modules/gst/",
     "worker/src/"
   ],
-  "hecho": "Construido, unido y probado en mejora-ronda-b, sin publicar: cifras de compras, GST, extractos, ventas, nóminas y cierres; deshacer, corregir y borrar; pantallas, accesibilidad y lector. Dos revisores que no escribieron el código encontraron 33 fallos: 26 arreglados, 7 en MEJORAS.md.",
-  "falta": "Publicarlo con el sí del dueño, comprobar producción y medir el lector nuevo con los modelos reales.",
-  "bloqueo": "Luis tiene que decir sí a publicar los seis arreglos urgentes, a publicar la ronda entera y, aparte, a medir e instalar el lector nuevo en su PC.",
-  "siguiente": "Con su sí, docs/roadmap/work/LH-098/RELEVO.md desde el paso 1.",
+  "hecho": "Publicada el 27-12-2026 a las 05:13 UTC (47c86a2c) con el sí del dueño: cifras de compras, GST, extractos, ventas, nóminas y cierres; deshacer, corregir y borrar; pantallas, accesibilidad y lector.",
+  "falta": "Medir el lector nuevo con los modelos reales e instalarlo en el PC del dueño.",
+  "bloqueo": "Luis dice sí a medir (4-5 h de tarjeta gráfica) e instalar el lector nuevo en su PC.",
+  "siguiente": "Con su sí, cola2.sh en el PC, como dice docs/roadmap/work/LH-098/RELEVO.md.",
   "evidencia": [
     "2026-12-24 · Informes y relevo de cada rama en docs/roadmap/work/LH-098/.",
     "2026-12-24 · Unión de accesibilidad y la primera entrega de deshacer: tipos y lint sin errores, 2.809 pruebas pasadas de 2.809.",
-    "2026-12-25 · Unión completa en 8399a77c: tipos, lint y compilación limpios; 2.262 unidades, 1.005 de integración, 249 de seguridad, 234 de aceptación y 545 de navegador, sin fallos; 52 años al azar. Detalle en docs/roadmap/work/LH-098/informes/union.md."
+    "2026-12-25 · Unión completa en 8399a77c: tipos, lint y compilación limpios; 2.262 unidades, 1.005 de integración, 249 de seguridad, 234 de aceptación y 545 de navegador, sin fallos; 52 años al azar. Detalle en docs/roadmap/work/LH-098/informes/union.md.",
+    "2026-12-27 · CI 52058959987 en verde, 16 de 16 grupos. Producción: /login 200, /portfolio pide entrar, la API responde 401 sin sesión y la redirección de idioma da 307 a pages.dev con locale=es y private, no-store.",
+    "2026-12-27 · La CI encontró dos fallos reales que la app compilada no enseñaba en la VPS: aprobar justo después de elegir categoría con conexión lenta, y la letra al doble con un tipo ancho. Arreglados antes de publicar."
   ],
-  "actualizado": "2026-12-25"
+  "actualizado": "2026-12-27"
 }
