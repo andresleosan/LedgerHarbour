@@ -171,8 +171,8 @@
   },
   "import": {
     "already": {
-      "title": "That month already has an imported pay run",
-      "body": "{amount} was paid on {date}. Does this summary correct it?",
+      "title": "That month already has a pay run",
+      "body": "It pays someone in this summary: {amount} on {date}. Does this summary correct it?",
       "replace": "Yes, replace it",
       "another": "No, it is another payment"
     },

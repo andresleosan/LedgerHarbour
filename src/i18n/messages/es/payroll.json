@@ -171,8 +171,8 @@
   },
   "import": {
     "already": {
-      "title": "Ya hay una nómina importada de ese mes",
-      "body": "Se pagaron {amount} el {date}. ¿Este resumen la corrige?",
+      "title": "Ya hay una nómina de ese mes",
+      "body": "Paga a alguien de este resumen: {amount} el {date}. ¿Este resumen la corrige?",
       "replace": "Sí, sustituirla",
       "another": "No, es otro pago"
     },

@@ -4,6 +4,7 @@ import en from "../../../src/i18n/messages/en/payroll.json";
 import es from "../../../src/i18n/messages/es/payroll.json";
 import {
   blockedEmployees,
+  cancelledLast,
   emptyEmployeeForm,
   employeeBody,
   formFromEmployee,
@@ -235,6 +236,13 @@ describe("validateRunForm", () => {
 
   it("ignores a ticked person who is no longer paid", () => {
     expect(validateRunForm({ period: "2026-11", runDate: "2026-11-27", included: { x: true }, hours: {} }, [view({ id: "x", isActive: false })], copy)).toEqual({ none: copy.none });
+  });
+});
+
+describe("cancelledLast", () => {
+  it("puts a cancelled run below the one that took its place, and leaves the rest as it was", () => {
+    const runs = [["void", "2026-12"], ["posted", "2026-12"], ["void", "2026-11"], ["draft", "2026-10"], ["posted", "2026-10"]].map(([status, period]) => ({ status: status as "void", period }));
+    expect(cancelledLast(runs)).toEqual([runs[1], runs[0], runs[2], runs[3], runs[4]]);
   });
 });
 

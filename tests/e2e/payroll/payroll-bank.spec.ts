@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { shot } from "../capture/capture-helpers";
 import { signIn } from "../helpers/session";
 
 const firstCompile = { timeout: 90_000 };
@@ -76,6 +77,25 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await page.getByRole("button", { name: /^Cambiar categoría/ }).click();
   await expect(row("PAGO 9912")).toBeVisible(firstCompile);
 
+  // Exactly what the run owes, put under a category: it is asked about first, and the owner may go on.
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-04-12,PAGO 7734,${out(run.primaryPence + run.secondaryPence)}\n` });
+  await page.reload();
+  const asWages = async () => {
+    await row("PAGO 7734").getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
+    await row("PAGO 7734").getByLabel("¿Qué es?").fill("sueldos");
+    await row("PAGO 7734").getByRole("button", { name: /^Sueldos, salarios/ }).click();
+    await expect(page.getByRole("dialog")).toContainText(`Seguridad social de la nómina de marzo de ${year}`);
+  };
+  await asWages();
+  await shot(page, "sueldos-dos-veces-390");
+  await page.getByRole("dialog").getByRole("button", { name: "Volver" }).click();
+  await expect(row("PAGO 7734")).toBeVisible();
+  await expect(filed("PAGO 7734")).toHaveCount(0);
+  await row("PAGO 7734").getByRole("button", { name: /^Otra cosa|^Cerrar|^Elegir/ }).first().click();
+  await asWages();
+  await page.getByRole("dialog").getByRole("button", { name: "Guardarlo así" }).click();
+  await expect(filed("PAGO 7734")).toContainText("Sueldos, salarios");
+
   // The same month calculated and added again is asked about once.
   await api(page, `${base}/payroll/runs`, "POST", month);
   await page.goto(`/business/${businessId}/payroll?locale=es`);
@@ -83,8 +103,26 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
   await expect(page.getByText("Ya hay una nómina de ese mes en tus libros")).toBeVisible();
   await expect(page.getByRole("button", { name: "No, es otro pago" })).toBeVisible();
+  // One answer to give: the button that asked is gone.
+  await expect(page.getByRole("button", { name: "Añadir a mis libros" })).toHaveCount(0);
+  await shot(page, "nomina-repetida-390");
   await page.getByRole("button", { name: "Sí, sustituirla" }).click();
   await expect(page.getByText("Cancelada", { exact: true })).toBeVisible();
   const { runs } = await api<{ runs: Array<{ id: string; status: string }> }>(page, `${base}/payroll/runs`, "GET");
   expect(runs.map((one) => [one.id === run.id, one.status])).toEqual([[true, "posted"], [false, "void"]]);
+  await expect(page.getByText(/^(En tus libros|Cancelada)$/)).toHaveText(["En tus libros", "Cancelada"]);
+
+  // Nor does the summary of another payroll add that month again without asking.
+  await page.getByText("¿Ya haces la nómina en otro sitio?").click();
+  const summary = page.getByRole("form", { name: "¿Ya haces la nómina en otro sitio?" });
+  await summary.getByLabel("Mes").fill(`${year}-03`);
+  await summary.getByLabel(/^Fecha/).fill(`${year}-03-31`);
+  await summary.locator("textarea").fill("employee,gross,itis,primary,secondary,net\nMarta Example,950.00,100.00,50.00,60.00,800.00");
+  await summary.getByRole("button").last().click();
+  await expect(summary).toContainText("Ya hay una nómina de ese mes");
+  await shot(page, "resumen-repetido-390");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot(page, "resumen-repetido-1280");
+  await summary.getByRole("button", { name: "Sí, sustituirla" }).click();
+  await expect.poll(async () => (await api<{ runs: Array<{ id: string; status: string; source: string }> }>(page, `${base}/payroll/runs`, "GET")).runs.map((one) => [one.id === run.id, one.status, one.source])).toEqual([[true, "posted", "imported"], [false, "void", "calculated"]]);
 });

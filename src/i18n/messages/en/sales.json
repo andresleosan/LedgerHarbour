@@ -38,7 +38,7 @@
     "TAKING_NOT_FOUND": "We could not find those takings.",
     "SETTLEMENT_NOT_FOUND": "We could not find that payout.",
     "INVOICE_NOT_ISSUED": "That invoice has already been cancelled, so it cannot be changed.",
-    "INVOICE_HAS_RECEIPTS": "Money has already been matched to this, so it cannot be cancelled. Undo the match on the bank page first.",
+    "INVOICE_HAS_RECEIPTS": "A bank payment is already matched to this, so it cannot be cancelled. Let go of it first in Movements: open it and choose “Change category”.",
     "INVOICE_HAS_CREDIT_NOTES": "This invoice already has credit notes. Cancel those first.",
     "CREDIT_EXCEEDS_INVOICE": "That is more than what is left on the invoice. Enter a smaller amount.",
     "GST_NUMBER_REQUIRED": "Your business is registered for GST but has no GST number yet. Add it in the business profile, then try again.",

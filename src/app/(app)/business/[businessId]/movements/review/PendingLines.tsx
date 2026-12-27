@@ -15,7 +15,7 @@ import { SignedAmount, signedText } from "../SignedAmount";
 import { FiledLine } from "./FiledLine";
 import { LinePanel } from "./LinePanel";
 import styles from "./pending-lines.module.css";
-import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, sureTogether, undoable, withFiled, type FiledGroup, type LineGroup, type LineState } from "./pending-lines-shared";
+import { blankState, choiceText, forMany, groupLines, needsMore, payAtRisk, reviewErrorText, signedPence, sureTogether, undoable, withFiled, type FiledGroup, type LineGroup, type LineState } from "./pending-lines-shared";
 import { PlacedLines } from "./PlacedLines";
 
 const PAGE = 50;
@@ -211,6 +211,11 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   const apply = async (group: LineGroup, choice: ReviewChoice, options: { ruleText?: string | null; proposal?: "accepted" | "changed" | null }) => {
     const { id } = group;
     const at = groups.indexOf(group);
+    const pay = choice.kind === "category" ? payAtRisk(queue?.owed ?? [], group.lines, copy) : undefined;
+    if (pay && !await confirm({
+      title: copy.twiceTitle, body: fill(copy.twiceBody, { what: choiceText({ kind: "invoice", source: pay.source, itemId: pay.itemId }, pay.label, copy, locale) }),
+      confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "danger",
+    })) return;
     setBusy(id);
     setResult(null);
     // An answer that is about one payment only (an invoice, a loan, a transfer) never goes to the rest of its row.

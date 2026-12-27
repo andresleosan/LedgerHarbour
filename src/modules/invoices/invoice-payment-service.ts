@@ -72,12 +72,12 @@ export async function paidByBankLines(invoice: Pick<Invoice, "businessId" | "id"
 }
 
 /** The same for the screen, with how much of it are payments somebody typed: taken off, those stay in Movements and count again (sendLinesBack). */
-export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<{ bankLinesPence: number; typedPence: number }> {
+export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<{ bankLinesPence: number; typedPence: number; bankLines: number }> {
   const money = input.money ?? resolveDefaultMoneyRepository();
   const parts = await partsOf(invoice, input);
   const typed: Allocation[] = [];
   for (const part of parts) if ((await money.findMovement(part.movementId, invoice.businessId))?.origin === "manual") typed.push(part);
-  return { bankLinesPence: penceIn(parts), typedPence: penceIn(typed) };
+  return { bankLinesPence: penceIn(parts), typedPence: penceIn(typed), bankLines: parts.length };
 }
 
 /** The bank's line that by itself paid all of it, which its next approval asks about once it is let go (lineBefore in invoice-service.ts). */

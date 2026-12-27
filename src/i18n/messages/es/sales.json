@@ -38,7 +38,7 @@
     "TAKING_NOT_FOUND": "No encontramos esos cobros.",
     "SETTLEMENT_NOT_FOUND": "No encontramos ese pago.",
     "INVOICE_NOT_ISSUED": "Esa factura ya está anulada, así que no se puede cambiar.",
-    "INVOICE_HAS_RECEIPTS": "Ya hay dinero asignado a esto, así que no se puede anular. Deshaz primero esa asignación en la página del banco.",
+    "INVOICE_HAS_RECEIPTS": "Ya hay un cobro del banco unido a esto, así que no se puede anular. Suéltalo primero en Movimientos: ábrelo y elige «Cambiar categoría».",
     "INVOICE_HAS_CREDIT_NOTES": "Esta factura ya tiene notas de crédito. Anúlalas primero.",
     "CREDIT_EXCEEDS_INVOICE": "Es más de lo que queda en la factura. Escribe un importe menor.",
     "GST_NUMBER_REQUIRED": "Tu negocio está registrado para el GST pero todavía no tiene número de GST. Añádelo en el perfil del negocio e inténtalo de nuevo.",

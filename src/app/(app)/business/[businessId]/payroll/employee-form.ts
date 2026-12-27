@@ -127,6 +127,10 @@ export function monthToDo(runs: Array<Pick<PayRun, "period" | "status">>, today:
   return { period, due: period <= current };
 }
 
+/** The runs in their order, each month's cancelled ones below the ones that count. */
+export const cancelledLast = <Run extends Pick<PayRun, "period" | "status">>(runs: readonly Run[]): Run[] =>
+  [...runs].sort((left, right) => right.period.localeCompare(left.period) || Number(left.status === "void") - Number(right.status === "void"));
+
 export function validateRunForm(form: RunFormState, employees: EmployeeView[], copy: RunValidationCopy): RunFormErrors {
   const errors: RunFormErrors = {};
   if (!MONTH.test(form.period)) errors.period = copy.month;

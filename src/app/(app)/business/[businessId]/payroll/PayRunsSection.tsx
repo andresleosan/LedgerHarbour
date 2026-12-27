@@ -12,6 +12,7 @@ import compact from "../calendar/compact.module.css";
 import { FigureLink } from "../gst/FigureLink";
 import { fill, todayIso } from "../sales/money-format";
 import {
+  cancelledLast,
   decimalPoint,
   errorCopyOf,
   missingNumbers,
@@ -184,7 +185,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
         {runError?.id === run.id ? <Notice tone="error">{runError.text}</Notice> : null}
         {run.status !== "void" ? (
           <div className="lh-actions">
-            {run.status === "draft" ? <Button variant="primary" busy={busyHere === "post"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void post(run)}>{text.post}</Button> : null}
+            {run.status === "draft" && already?.id !== run.id ? <Button variant="primary" busy={busyHere === "post"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void post(run)}>{text.post}</Button> : null}
             <Button variant="quiet" busy={busyHere === "void"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void cancel(run)}>{text.void}</Button>
           </div>
         ) : null}
@@ -203,7 +204,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
 
   // What is waiting to go into the books comes first; everything else is a line below.
   const waiting = runs.find((run) => run.status === "draft");
-  const others = runs.filter((run) => run !== waiting);
+  const others = cancelledLast(runs.filter((run) => run !== waiting));
 
   return (
     <section className={compact.stack} aria-labelledby="runs-title">
