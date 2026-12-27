@@ -54,6 +54,7 @@ test("the first CSV of a new business goes in from «Subir», with its account n
   const row = page.getByTestId("paper-row").filter({ hasText: "marzo.csv" });
   await expect(row).toContainText("Los CSV del banco entran por «Importar extracto».", firstCompile);
   await expect(row).not.toContainText("dañado");
+  await expect(page.getByTestId("paper-summary")).not.toContainText("con problemas");
   await expect(row.getByRole("button", { name: /^Es una factura/ })).toHaveCount(0);
   await fitsThePhone(page);
 

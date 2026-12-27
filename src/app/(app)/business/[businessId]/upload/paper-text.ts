@@ -7,7 +7,7 @@ import { pendingState, reasonText } from "../invoices/_components/pending-shared
 import { comesBack, isLeaving, isMoving, isSettled, type Hold, type Paper, type PaperError } from "./paper-queue";
 
 type Texts = Pick<(typeof messages)["en"], "documents" | "capture">;
-/** "help": it is stuck without the owner. "review": read, waits for a look. "moving": wait. "done": nothing to do. */
+/** "help": it is stuck without the owner. "review": read, or a CSV to import: waits for a look. "moving": wait. "done": nothing to do. */
 export type PaperGroup = "help" | "review" | "moving" | "done";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
@@ -25,7 +25,7 @@ export function groupOf(paper: Paper): PaperGroup {
   if (isMoving(paper)) return "moving";
   if (isSettled(paper)) return "done";
   if (paper.step === "reading") return paper.reading?.state === "ready" ? "review" : "help";
-  return paper.step === "statement" && paper.statement?.status === "ready" ? "review" : "help";
+  return paper.step === "statement" && (paper.csv || paper.statement?.status === "ready") ? "review" : "help";
 }
 
 /** The file's name while it is read; then who it is from, which is how the owner knows it. */

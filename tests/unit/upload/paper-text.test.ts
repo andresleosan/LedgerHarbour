@@ -49,6 +49,12 @@ describe("the sentence over the list", () => {
     expect(text([read("a"), filed("b"), filed("c"), unread("d")])).toBe("1 con problemas · 1 por revisar · 2 guardadas");
   });
 
+  it("a CSV of the bank waits to be imported: it is no problem", () => {
+    const csv = paper("a", { step: "statement", documentId: undefined, reading: undefined, statement: null, csv: true });
+    expect(text([csv])).toBe("1 por revisar");
+    expect(text([csv, unread("b")])).toBe("1 con problemas · 1 por revisar");
+  });
+
   it("does not change with each question to the server, only when something ends", () => {
     const at = (ahead: number) => [paper("a", { reading: { ...view, state: "queued", ahead } }), read("b")];
     expect(text(at(4))).toBe(text(at(2)));

@@ -59,7 +59,8 @@ export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAn
   );
 
   const invoices = summary.review.filter((paper) => paper.step === "reading");
-  const next = summary.review[0];
+  // A CSV goes in from its own row.
+  const next = summary.review.find((paper) => paper.statement);
   const reviewHref = invoices.length > 1 ? `${hrefFor(`/business/${businessId}/invoices`)}&status=needs_review`
     : invoices.length === 1 ? hrefFor(`/business/${businessId}/invoices/${invoices[0].reading!.invoiceId}`)
       : next ? statementHref(hrefFor(`/business/${businessId}/movements/import`), next.statement!.id) : null;
