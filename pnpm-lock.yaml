@@ -11,7 +11,7 @@ overrides:
   vite: 8.3.8
   '@fastify/busboy@>=3 <4': 3.2.2
   '@grpc/grpc-js@>=1 <2': 1.14.5
-  node-forge@>=1 <2: 1.4.4
+  node-forge@>=1 <2: 1.5.0
   fast-xml-parser@>=5 <6: 5.12.1
   protobufjs@>=7 <8: 7.6.6
   source-map-js@>=1 <2: 1.2.2
@@ -2504,8 +2504,8 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   node-int64@0.4.0:
@@ -4918,7 +4918,7 @@ snapshots:
       google-auth-library: 10.9.1(supports-color@7.2.0)
       jsonwebtoken: 9.0.3
       jwks-rsa: 3.2.2(supports-color@7.2.0)
-      node-forge: 1.4.4
+      node-forge: 1.5.0
       uuid: 11.1.1
     optionalDependencies:
       '@google-cloud/firestore': 7.11.6(supports-color@7.2.0)
@@ -5589,7 +5589,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  node-forge@1.4.4: {}
+  node-forge@1.5.0: {}
 
   node-int64@0.4.0: {}
 
