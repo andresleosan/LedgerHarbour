@@ -77,7 +77,9 @@ export function Sheet({ view, dates, businessId, api, locale, years, yearsReady,
 
   const all = allDates(dates);
   /** The dates it prepares: one, or the three tax payments of a year. */
-  const rows = all.filter((row) => row.sheet?.kind === pack.kind && row.sheet.periodKey === pack.periodKey).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const listed = all.filter((row) => row.sheet?.kind === pack.kind && row.sheet.periodKey === pack.periodKey).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // Just approved, the list still says "draft" until it is read again: "I've sent it" would then miss the sheet.
+  const rows = pack.status === "approved" ? listed.map((row) => (row.sheet && row.sheet.status === "draft" && row.sheet.packId === pack.id ? { ...row, sheet: { ...row.sheet, status: "approved" as const } } : row)) : listed;
   const payments = pack.kind === "sole_trader_payments";
   const row = payments ? undefined : rows[0];
   const newest = versions[versions.length - 1];

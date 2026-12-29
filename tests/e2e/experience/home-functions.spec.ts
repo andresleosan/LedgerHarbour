@@ -334,6 +334,8 @@ test.describe("profile", () => {
     await expectToast(page, "Saved. Applies from");
     expect(sent).toHaveLength(2);
     await page.getByLabel(label("stock_held"), { exact: true }).selectOption({ label: "Yes" });
+    // With a wide font the notice lies on this very button: going on to another change takes it away.
+    await expect(page.locator(".lh-toast")).toHaveCount(0);
     await save(page, "Not used yet").click();
     await expect.poll(() => sent.length).toBe(3);
     await expect(save(page, "Not used yet")).toBeEnabled();

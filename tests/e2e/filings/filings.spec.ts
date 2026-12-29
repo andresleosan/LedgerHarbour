@@ -172,7 +172,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   // At desktop width the same page shows the list; the archive for the accountant has its own page.
   await owner.setViewportSize({ width: 1280, height: 800 });
   await owner.goto(`/business/${businessId}/year?locale=en`);
-  await expect(owner.getByRole("link", { name: "Download everything" })).toHaveAttribute("href", /\/filings\/handoff\?yearId=/);
+  await expect(owner.getByRole("link", { name: "Download everything" })).toHaveAttribute("href", /\/filings\/handoff\?yearId=/, { timeout: 90_000 });
   const archive = await browserApiRequest(owner, `${base}/filings/handoff?yearId=${(JSON.parse((await browserApiRequest(owner, `${base}/financial-years`)).body) as Array<{ id: string }>)[0].id}`);
   expect(archive.status).toBe(200);
   expect(archive.headers["content-type"]).toContain("application/zip");

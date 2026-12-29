@@ -23,7 +23,8 @@ async function watchPolicy(page: Page): Promise<string[]> {
 }
 
 test("the pages keep to the policy that the server reports, scripts by nonce included", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(240_000);
+  // Seventeen pages, each compiled on its first visit: a slow runner went past four minutes (CI run 52532440723, 2026-12-29).
+  test.setTimeout(480_000);
   const seen = await watchPolicy(page);
   const login = (await page.goto("/login"))!;
   const nonce = /'nonce-([^']+)'/.exec(login.headers()["content-security-policy-report-only"] ?? "")?.[1];

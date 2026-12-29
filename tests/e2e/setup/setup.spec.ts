@@ -4,7 +4,7 @@ import { DESKTOP, PHONE, api, expectNoOverflow, expectTargets, firstCompile, sho
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { runUiGates } from "../helpers/ui-gates";
+import { hydrated, runUiGates } from "../helpers/ui-gates";
 
 const question = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const next = (page: Page) => page.getByRole("button", { name: "Continue" }).click();
@@ -137,7 +137,9 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await page.goto(`/business/${businessId}/setup?locale=en`);
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/calendar`), firstCompile);
   // Every date of a company is here, each with what it needs.
-  await page.locator("#calendar-later > details > summary").click(firstCompile);
+  const later = page.locator("#calendar-later > details > summary");
+  await expect(later).toBeVisible(firstCompile);
+  await (await hydrated(later)).click();
   const groups = page.locator('#calendar-later li:not([id]) > .lh-row-head > button[aria-expanded="false"]');
   while (await groups.count() > 0) await groups.first().click();
   for (const kind of ["gst_return", "manpower_return", "annual_confirmation", "accounts_approval", "corporate_return"]) expect(await page.locator(`li[id^="date-${kind}:"]`).count(), kind).toBeGreaterThan(0);

@@ -26,7 +26,8 @@
     "2026-12-29 · Tipos, lint y compilación de producción limpios; 2.335 unidades, 1.051 de integración, 249 de seguridad, 253 de aceptación y 5 de rendimiento, sin fallos.",
     "2026-12-29 · 546 pruebas de navegador (Chromium) en verde, carpeta a carpeta.",
     "2026-12-29 · 170 vistas capturadas antes y después; vaciar lo pendiente desde Inicio en el móvil baja de unos 45 toques a 21.",
-    "2026-12-29 · Sin probar: Safari, teléfono real y registro con Google."
+    "2026-12-29 · Sin probar: Safari, teléfono real y registro con Google.",
+    "2026-12-29 · La primera CI (52532440723) encontró dos fallos reales que la app compilada no enseñaba en la VPS: «I've sent it» justo tras aprobar no quedaba en la hoja, y en el móvil el aviso de guardado podía tapar el botón de guardar con una letra ancha. Arreglados. También pidió node-forge 1.5.0 por un aviso nuevo."
   ],
   "actualizado": "2026-12-29"
 }
