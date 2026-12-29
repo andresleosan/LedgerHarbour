@@ -67,7 +67,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
   const add = (files: readonly File[], other?: Paper["other"]) => {
     if (!categoriesAsked.current && !other && files.length > 0) {
       categoriesAsked.current = true;
-      void fetch(`/api/businesses/${businessId}/headings/standard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }) }).catch(() => undefined);
+      void fetch(`/api/businesses/${businessId}/headings/standard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }) }).then((response) => response.arrayBuffer()).catch(() => undefined);
     }
     queueFor(businessId).add(files, other);
   };

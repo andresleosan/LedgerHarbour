@@ -46,7 +46,8 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
     (async () => {
       try {
         const response = await fetch(`/api/businesses/${businessId}/activity?locale=${locale}${category === "all" ? "" : `&category=${category}`}`);
-        if (!current) return;
+        // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+        if (!current) { await response.arrayBuffer(); return; }
         if (response.status === 403 || response.status === 404) { setState("forbidden"); return; }
         if (!response.ok) throw new Error();
         setEntries((await response.json() as { entries: ActivityEntry[] }).entries);

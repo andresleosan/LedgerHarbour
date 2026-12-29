@@ -177,7 +177,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       fetch(`${api}/year-end/${encodeURIComponent(id)}`),
       fetch(`${api}/money-accounts?yearId=${encodeURIComponent(id)}`),
     ]);
-    if (ticket !== latest.current) return false;
+    // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+    if (ticket !== latest.current) { await Promise.all([overview.arrayBuffer(), moneyAccounts.arrayBuffer()]); return false; }
     if (overview.status === 403 || overview.status === 404) { setView("forbidden"); return false; }
     if (!overview.ok) {
       // One year that cannot be shown (for example its official rates are missing) must not take the year picker away.

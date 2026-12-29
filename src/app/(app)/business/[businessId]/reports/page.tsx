@@ -69,7 +69,8 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
     void (async () => {
       try {
         const response = await fetch(`/api/businesses/${businessId}/financial-years`);
-        if (!current) return;
+        // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+        if (!current) { await response.arrayBuffer(); return; }
         if (response.status === 403 || response.status === 404) { setYearsState("forbidden"); return; }
         if (!response.ok) throw new Error();
         const list = (await response.json() as FinancialYear[]).sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || b.startDate.localeCompare(a.startDate));
@@ -122,7 +123,8 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
     void (async () => {
       try {
         const response = await fetch(`${api}/${report}?${query}`);
-        if (!current) return;
+        // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+        if (!current) { await response.arrayBuffer(); return; }
         if (response.status === 403 || response.status === 404) { setState("forbidden"); return; }
         if (!response.ok) throw new Error();
         const data = await response.json() as ReportData;

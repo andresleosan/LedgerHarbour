@@ -23,7 +23,7 @@ async function watchPolicy(page: Page): Promise<string[]> {
 }
 
 test("the pages keep to the policy that the server reports, scripts by nonce included", async ({ page, browserWithDiagnostics: browser }) => {
-  // Seventeen pages, each compiled on its first visit: a slow runner went past four minutes (CI run 52532440723, 2026-12-29).
+  // Seventeen pages, each compiled on its first visit: close to six minutes on a slow machine.
   test.setTimeout(480_000);
   const seen = await watchPolicy(page);
   const login = (await page.goto("/login"))!;

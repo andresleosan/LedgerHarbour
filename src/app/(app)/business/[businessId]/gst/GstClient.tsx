@@ -128,7 +128,8 @@ export default function GstClient({ businessId, access, dates }: { businessId: s
     try {
       const query = period ? `?from=${encodeURIComponent(period.from)}&to=${encodeURIComponent(period.to)}` : "";
       const response = await fetch(`${api}/returns${query}`);
-      if (mine !== latest.current) return;
+      // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+      if (mine !== latest.current) { await response.arrayBuffer(); return; }
       if (response.status === 403) { setForbidden(true); return; }
       if (response.status === 404) { setNotFound(true); return; }
       if (response.status === 422) { setNoRates(true); return; }

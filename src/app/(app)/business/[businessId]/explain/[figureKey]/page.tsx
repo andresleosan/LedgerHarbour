@@ -40,7 +40,8 @@ export default function ExplainPage({ params }: { params: Promise<{ businessId: 
     (async () => {
       try {
         const response = await fetch(`/api/businesses/${businessId}/explain/${figureKey}?locale=${locale}`);
-        if (!current) return;
+        // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+        if (!current) { await response.arrayBuffer(); return; }
         if (response.status === 404 || response.status === 403) { setState("missing"); return; }
         if (!response.ok) throw new Error();
         setExplanation(await response.json() as Explanation);

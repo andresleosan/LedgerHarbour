@@ -49,7 +49,8 @@ export function InboxClient({ businessId, answer, requests }: { businessId: stri
     const mine = ++latest.current;
     try {
       const response = await fetch(`/api/businesses/${businessId}/inbox?view=pending&locale=${locale}`);
-      if (mine !== latest.current) return;
+      // Read to the end even when it is late: an answer nobody reads keeps its connection taken.
+      if (mine !== latest.current) { await response.arrayBuffer(); return; }
       if (response.status === 403 || response.status === 404) { setState("forbidden"); return; }
       if (!response.ok) throw new Error();
       const loaded = await response.json() as Data;

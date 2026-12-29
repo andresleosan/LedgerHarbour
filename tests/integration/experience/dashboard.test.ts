@@ -23,7 +23,8 @@ const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "t
 const taxDates = (world: ExperienceWorld, today = "2026-12-07") => loadTaxDates(world.businessId, world.ownerId, filingDepsFor(world.persistence, { today: () => today }));
 
 function describeDashboard(mode: ExperienceMode) {
-  describe(`dashboard and monthly check: ${mode}`, () => {
+  // Each one starts a database of its own: 4.5 s of the usual five on a quiet runner, more on a slow one (CI run 52547888095).
+  describe(`dashboard and monthly check: ${mode}`, { timeout: 30_000 }, () => {
     afterEach(() => setRuleSource(null));
 
     it("renders every section for a business with no year, no account and no entry", async () => {
