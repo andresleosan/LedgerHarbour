@@ -45,7 +45,7 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await page.getByRole("radio", { name: /Financial services/ }).check();
   await expect(page.getByText("The app cannot prepare your returns")).toBeVisible();
   await shot(page, "setup-03-activity-390");
-  await page.getByRole("radio", { name: /Services, a trade/ }).check();
+  await page.getByRole("radio", { name: /A café, a trade/ }).check();
   await next(page);
 
   await expect(question(page, "When does the company's year end?")).toBeVisible();
@@ -91,12 +91,11 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await next(page);
 
   await expect(question(page, "Is any of this true for your business?")).toBeVisible();
-  await next(page);
-  await expect(page.locator("#main").getByRole("alert")).toContainText("None of these");
-  await page.getByRole("checkbox", { name: "None of these" }).check();
+  // With nothing ticked the one way on is to say so.
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expectTargets(page, "special cases");
   await shot(page, "setup-07-special-390");
-  await next(page);
+  await page.getByRole("button", { name: "None of these" }).click();
 
   await expect(question(page, "What are your official numbers?")).toBeVisible();
   await page.getByLabel(/^Tax number/).fill("1234567890");
@@ -114,13 +113,15 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await expect(page.locator('[data-check-row="gstFrequency"]')).toContainText("Every month");
   await page.getByRole("button", { name: "Save and see my dates" }).click();
 
-  // The company's dates, none of a sole trader's, each with what it needs.
-  await expect(question(page, "All set")).toBeFocused(firstCompile);
-  const deadline = (kind: string) => page.locator(`[data-deadline="${kind}"]`);
-  for (const kind of ["gst_return", "manpower_return", "annual_confirmation", "accounts_approval", "corporate_return"]) await expect(deadline(kind), kind).toHaveCount(1);
-  for (const kind of ["class2_contribution", "personal_return", "personal_tax_payment"]) await expect(deadline(kind), kind).toHaveCount(0);
-  await deadline("corporate_return").getByText("What do I need?").click();
-  await expect(deadline("corporate_return")).toContainText("The signed accounts, as a PDF");
+  // At most three of the company's dates, none of a sole trader's; the rest are in Dates.
+  await expect(question(page, "Your answers are saved")).toBeFocused(firstCompile);
+  // Registered since 2019: there are returns from before it joined to ask about, so it does not say that all is set.
+  await expect(page.getByTestId("tax-date-before").first()).toBeVisible();
+  const SOLE = ["class2_contribution", "personal_return", "personal_tax_payment"];
+  const dates = page.getByTestId("setup-done").getByTestId("tax-date");
+  expect(await dates.count()).toBeGreaterThan(0);
+  expect(await dates.count()).toBeLessThanOrEqual(3);
+  for (const kind of SOLE) await expect(page.locator(`a[href*="${kind}"]`), kind).toHaveCount(0);
   await runUiGates(page, PHONE.width);
   await shot(page, "setup-10-done-390");
 
@@ -135,8 +136,16 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await expect(page.getByTestId("setup-card")).toHaveCount(0);
   await page.goto(`/business/${businessId}/setup?locale=en`);
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/calendar`), firstCompile);
-  await page.locator("#main li details > summary").first().click(firstCompile);
-  await expect(page.getByText("What do I need?").first()).toBeVisible();
+  // Every date of a company is here, each with what it needs.
+  await page.locator("#calendar-later > details > summary").click(firstCompile);
+  const groups = page.locator('#calendar-later li:not([id]) > .lh-row-head > button[aria-expanded="false"]');
+  while (await groups.count() > 0) await groups.first().click();
+  for (const kind of ["gst_return", "manpower_return", "annual_confirmation", "accounts_approval", "corporate_return"]) expect(await page.locator(`li[id^="date-${kind}:"]`).count(), kind).toBeGreaterThan(0);
+  for (const kind of SOLE) await expect(page.locator(`li[id^="date-${kind}:"]`), kind).toHaveCount(0);
+  const corporate = page.locator('li[id^="date-corporate_return:"]').first();
+  await corporate.locator(".lh-row-title").first().click();
+  await corporate.getByText("What do I need?").click();
+  await expect(corporate).toContainText("The signed accounts, as a PDF");
   await runUiGates(page, PHONE.width);
   await shot(page, "setup-11-calendar-390");
 });
@@ -170,8 +179,7 @@ test("a sole trader in Spanish on a computer: finish later leaves a card on Home
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("radio", { name: "No, a nadie" }).check();
   await page.getByRole("button", { name: "Continuar" }).click();
-  await page.getByRole("checkbox", { name: "Nada de esto" }).check();
-  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Nada de esto" }).click();
   await expect(page.getByLabel(/^Referencia del negocio/)).toBeVisible();
   await page.getByRole("button", { name: "No los tengo a mano" }).click();
   await shot(page, "setup-22-check-1280-es");
@@ -188,13 +196,14 @@ test("a sole trader in Spanish on a computer: finish later leaves a card on Home
   await expect(page.getByRole("radio", { name: "No, a nadie" })).toBeChecked();
   await page.getByRole("button", { name: "Continuar" }).click();
   // The list of special cases was another one with GST, so it is asked again.
-  await page.getByRole("checkbox", { name: "Nada de esto" }).check();
-  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Nada de esto" }).click();
   await page.getByRole("button", { name: "No los tengo a mano" }).click();
   await page.getByRole("button", { name: "Guardar y ver mis fechas" }).click();
-  await expect(question(page, "Listo")).toBeVisible(firstCompile);
-  await expect(page.locator('[data-deadline="class2_contribution"]')).toHaveCount(1);
-  await expect(page.locator('[data-deadline="corporate_return"]')).toHaveCount(0);
+  await expect(page.getByTestId("setup-done")).toBeVisible(firstCompile);
+  // "Listo" is only for a business with nothing left to say about the past.
+  await expect(question(page, await page.getByTestId("tax-date-before").count() > 0 ? "Tus respuestas están guardadas" : "Listo")).toBeVisible();
+  await expect(page.getByTestId("tax-date").filter({ has: page.locator('a[href*="class2_contribution"]') })).toHaveCount(1);
+  await expect(page.locator('a[href*="corporate_return"]')).toHaveCount(0);
   await runUiGates(page, DESKTOP.width, { locale: "es" });
   await shot(page, "setup-23-done-1280-es");
 });

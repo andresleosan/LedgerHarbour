@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { messages } from "../../../src/i18n/config";
+
 let locale: string | null = null;
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(locale ? { locale } : {}),
@@ -24,7 +26,9 @@ describe("danger zone view", () => {
     locale = null;
     const html = render({});
     expect(html).toContain("Only the LedgerHarbour team can do it");
-    expect(html).toContain(">Active<");
+    // Only what is out of the ordinary is told: an open business carries no state.
+    expect(html).not.toContain("lh-badge");
+    expect(html).not.toContain(">Paused<");
     // The backup comes before anything about closing.
     expect(html.indexOf("Download everything")).toBeGreaterThan(0);
     expect(html.indexOf("Download everything")).toBeLessThan(html.indexOf("Pause or close the business"));
@@ -56,7 +60,8 @@ describe("danger zone view", () => {
     locale = "es";
     const html = render({});
     expect(html).toContain("Solo puede hacerlo el equipo de LedgerHarbour");
-    expect(html).toContain(">Activo<");
+    expect(html).not.toContain("lh-badge");
+    expect(render({ access: access({ businessOpen: false }) })).toContain(`>${messages.es.experience.members.danger.badgePaused}<`);
     expect(html).not.toContain("<button");
     locale = null;
   });

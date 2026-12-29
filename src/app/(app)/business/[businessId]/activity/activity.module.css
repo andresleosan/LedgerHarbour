@@ -1,0 +1,29 @@
+.filter { max-width: 16rem; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
+.muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.busy { transition: opacity var(--lh-dur) ease-out; }
+.busy[aria-busy="true"] { opacity: 0.6; }
+.dayHeading { margin: 0 0 var(--lh-space-2); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 700; }
+.entries { margin: 0; list-style: none; }
+.entries:global(.lh-card) { padding-block: var(--lh-space-1); }
+.entry { border-top: 1px solid var(--lh-border); }
+.entry:first-child { border-top: 0; }
+/* What it was about, and in grey what happened, who did it and when. */
+.line { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 0 var(--lh-space-4); min-height: 3.25rem; align-content: center; padding-block: var(--lh-space-2); }
+.title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.what { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
+.who { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-variant-numeric: tabular-nums; }
+.subject { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); margin-block: calc((1.5rem - var(--lh-target)) / 2); color: var(--lh-brand-strong); font-weight: 600; text-decoration: none; }
+.subject:hover { text-decoration: underline; }
+/* A run of the same thing opens to each one. */
+.group > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--lh-space-3); cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary svg { transform: rotate(90deg); }
+.group[open] > summary svg { transform: rotate(-90deg); }
+.group > summary:hover .title { color: var(--lh-brand-strong); }
+.inside { margin: 0; padding: 0 0 var(--lh-space-2) var(--lh-space-4); list-style: none; }
+.inside > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--lh-space-4); min-height: var(--lh-target); }
+@media (min-width: 900px) {
+  .line { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) auto; }
+  .who { grid-column: 3; text-align: end; }
+}

@@ -66,7 +66,11 @@ describe("placeOf", () => {
   it("keeps the section marked, without tabs, on a page about one thing", () => {
     expect(at("/invoices/abc")).toEqual(["purchases", "invoices", false]);
     expect(at("/sales/invoices/abc")).toEqual(["sales", "sales", false]);
-    expect(at("/explain/gst.box8")).toEqual(["reports", "reports", false]);
+    expect(at("/explain/gst.box8")).toEqual(["tax", "calendar", false]);
+    expect(at("/explain/yearend.x")).toEqual(["tax", "calendar", false]);
+    expect(at("/explain/payroll.x")).toEqual(["payroll", "payroll", false]);
+    expect(at("/explain/pnl.net_profit")).toEqual(["reports", "reports", false]);
+    expect(at("/setup")).toEqual(["home", "home", false]);
   });
 
   it("keeps the settings pages without a tab of their own under theirs", () => {

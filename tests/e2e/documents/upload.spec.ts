@@ -81,7 +81,8 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   await page.goto(`/business/${businessId}/upload`);
   await page.locator(".shell-account-menu summary").click();
   await page.getByRole("link", { name: "Español" }).click();
-  await expect(page.getByRole("button", { name: "Hacer foto" })).toBeVisible();
+  // The camera is for a phone; on a computer there is only the choice of files.
+  await expect(page.getByRole("button", { name: "Hacer foto" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible();
   const invalidResponse = await browserApiRequest(page, `/api/businesses/${businessId}/documents`, {
     method: "POST",
@@ -141,8 +142,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     const camera = page.locator('input[type="file"][capture="environment"]');
     await expect(camera).toHaveCount(1);
     await expect(camera).toHaveAttribute("accept", "image/*");
-    await expect(page.getByRole("button", { name: "Take photo" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Take photo" })).toHaveCount(viewport.width === 390 ? 1 : 0);
 
     const processed: string[] = [];
     page.on("response", (response) => { if (response.url().endsWith("/process") && response.status() === 202) processed.push(response.url()); });
@@ -236,6 +237,8 @@ test("a photo over 10 MB is made to fit on the device instead of being refused",
 });
 
 test("keeps upload usable on mobile with keyboard focus and reduced motion", async ({ page, browserWithDiagnostics: browser }) => {
+  // Listening from the start: Playwright turns the interception on without waiting, and a key press can get there first.
+  page.on("filechooser", () => {});
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "documents-accessibility@example.com");
   const businessId = await createApprovedBusiness(browser, page, "E2E Accessibility Harbour");

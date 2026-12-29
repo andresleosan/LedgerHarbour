@@ -8,12 +8,12 @@ test("renders the English login and completes the test email flow without demo c
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to home" })).toHaveAttribute("href", "/?locale=en");
   await expect(page.getByRole("button", { name: /Continue with Google/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue with email" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await expect(page.getByText("Development simulation")).toHaveCount(0);
   await expect(page.getByText(/Demo account/i)).toHaveCount(0);
 
-  await page.getByLabel("Work email").fill("admin@admin.com");
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("admin@admin.com");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("status")).toHaveCount(1);
   await expect(page.getByRole("status")).toContainText("Signed in as");
   await expect.poll(async () => {
@@ -29,19 +29,20 @@ test("renders the English login and completes the test email flow without demo c
       : null;
   }).toEqual({ httpOnly: true, sameSite: "Lax", path: "/" });
 
-  await page.getByLabel("Work email").fill("not-an-email");
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("not-an-email");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Enter a valid email address." })).toBeVisible();
-  await expect(page.getByLabel("Work email")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveAttribute("aria-invalid", "true");
 
   // The password is never checked on the client: the same page signs in again with it left empty.
-  await page.getByLabel("Work email").fill("second@example.com");
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("second@example.com");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("second@example.com");
 
   await page.getByRole("link", { name: "Español" }).click();
   await expect(page.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
-  await expect(page.getByText("Usa el correo y la contraseña de tu cuenta de LedgerHarbour, o tu cuenta de Google.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continuar con Google" })).toBeVisible();
   await expect(page.getByText("o", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "English" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -51,11 +52,11 @@ test("renders the English login and completes the test email flow without demo c
   await expect(password).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Show password" }).click();
   await expect(password).toHaveAttribute("type", "text");
-  await page.getByLabel("Work email").fill("");
+  await page.getByLabel("Email", { exact: true }).fill("");
   await page.getByRole("button", { name: "Forgot your password?" }).click();
-  await expect(page.getByLabel("Work email")).toBeFocused();
+  await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "Write your email here first." })).toBeVisible();
-  await page.getByLabel("Work email").fill("reset@example.com");
+  await page.getByLabel("Email", { exact: true }).fill("reset@example.com");
   await page.getByRole("button", { name: "Forgot your password?" }).click();
   await expect(page.getByRole("status")).toContainText("If reset@example.com has an account");
 
@@ -80,15 +81,15 @@ test("renders register without demo status", async ({ browserWithDiagnostics: br
   await page.goto("/register");
   await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
   await expect(page.getByText("Development mode only. No production account will be created.")).toHaveCount(0);
-  await expect(page.getByLabel("Work email")).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
 
   // A new address: the form is replaced by the result panel. The adapter marks every address verified, so no mail is sent.
-  await page.getByLabel("Work email").fill("new-owner@example.com");
+  await page.getByLabel("Email", { exact: true }).fill("new-owner@example.com");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("status")).toHaveCount(1);
   await expect(page.getByRole("status")).toContainText("Account ready for new-owner@example.com");
   await expect(page.getByRole("link", { name: "Go to sign in" })).toBeVisible();
-  await expect(page.getByLabel("Work email")).toHaveCount(0);
+  await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
 
   await context.close();
 });

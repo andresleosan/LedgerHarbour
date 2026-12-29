@@ -1,0 +1,32 @@
+{
+  "id": "LH-099",
+  "titulo": "Rediseño de todas las pantallas para dueños con poco tiempo",
+  "estado": "parcial",
+  "responsable": "operador",
+  "criterio": [
+    "Cada página y sección tiene al menos tres pasadas de crítica, en escritorio y en móvil.",
+    "La app no da por terminado lo que falta: las cifras incompletas lo dicen y lo vencido sale primero, con el mismo número en todas las pantallas.",
+    "Sin desbordes horizontales ni objetivos táctiles menores de 44 px en las capturas.",
+    "Todas las pruebas pasan y el dueño ha dicho que sí antes de publicar."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/app/",
+    "src/ui/",
+    "src/i18n/",
+    "src/modules/experience/",
+    "src/modules/filings/"
+  ],
+  "hecho": "Construido, revisado y probado en local: portada y entrada, Inicio, papeles, banco, ventas, impuestos, nóminas, informes, cierre de año y ajustes.",
+  "falta": "El sí del dueño, publicar y mirar en un teléfono real y con Google.",
+  "bloqueo": "Luis dice sí a publicar.",
+  "siguiente": "Con su sí, subir a main y esperar a que el publicador diga «publicado y verificado».",
+  "evidencia": [
+    "2026-12-29 · Tipos, lint y compilación de producción limpios; 2.335 unidades, 1.051 de integración, 249 de seguridad, 253 de aceptación y 5 de rendimiento, sin fallos.",
+    "2026-12-29 · 546 pruebas de navegador (Chromium) en verde, carpeta a carpeta.",
+    "2026-12-29 · 170 vistas capturadas antes y después; vaciar lo pendiente desde Inicio en el móvil baja de unos 45 toques a 21.",
+    "2026-12-29 · Sin probar: Safari, teléfono real y registro con Google."
+  ],
+  "actualizado": "2026-12-29"
+}

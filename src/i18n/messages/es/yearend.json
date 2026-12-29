@@ -8,13 +8,14 @@
   "forbidden": "No tienes acceso al cierre del año de este negocio.",
   "year": "Año",
   "status": {
-    "approved": "Aprobado y bloqueado el {date}.",
     "invalid": "Este año se reabrió. La aprobación anterior y cualquier presentación basada en ella ya no valen.",
     "fingerprint": "Huella de la aprobación",
-    "locked": "Este año está aprobado y bloqueado. Reábrelo para cambiar algo.",
     "badgeApproved": "Aprobado",
     "badgeReopened": "Reabierto",
-    "badgeNot": "Sin aprobar"
+    "badgeNot": "Sin aprobar",
+    "notOver": "Este año termina el {end}. Puedes adelantar ahora y cerrarlo desde el {from}.",
+    "closed": "Año cerrado el {date}.",
+    "next": "Ahora: prepara tu declaración"
   },
   "checks": {
     "done": "Hecho",
@@ -54,9 +55,7 @@
       "assets_reviewed": "Revisa la lista de lo que tiene el negocio y confírmala.",
       "bank": "Faltan extractos del banco o algo no cuadra con ellos.",
       "mark_reviewed": "Tus extractos cuadran. Falta marcarlos como revisados.",
-      "add_balances": "Faltan los saldos de un extracto: cuánto había al empezar y al terminar.",
-      "link_headings": "Hay partidas del libro de tu contable sin enlazar a una categoría.",
-      "books_behind": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros."
+      "add_balances": "Faltan los saldos de un extracto: cuánto había al empezar y al terminar."
     },
     "fix": {
       "suspense_nil": "Clasificar esos pagos",
@@ -68,18 +67,19 @@
       "unpaid_suppliers_confirmed": "Revisar las listas",
       "unpaid_customers_confirmed": "Revisar las listas",
       "unpaid_lists_confirmed": "Revisar las listas",
-      "gst_periods_filed": "Ir a GST",
+      "gst_periods_filed": "Ir a Declaraciones",
       "payroll_tied": "Ir a Nóminas",
       "stock_entered": "Anotar el recuento",
       "assets_reviewed": "Revisar los activos",
       "mark_reviewed": "Ir a Cuentas y extractos",
       "add_balances": "Ir a Cuentas y extractos",
-      "link_headings": "Enlazar las partidas"
+      "link_headings": "Enlazar las categorías"
     },
     "pendingOne": "Falta 1 cosa",
     "pending": "Faltan {count} cosas",
     "fineOne": "1 comprobación está bien",
-    "fine": "{count} comprobaciones están bien"
+    "fine": "{count} comprobaciones están bien",
+    "everything": "Todo está hecho. Puedes cerrar {year}."
   },
   "unpaid": {
     "title": "Pendiente de pago el último día",
@@ -94,17 +94,23 @@
     "reference": "Referencia",
     "date": "Fecha",
     "amount": "Importe",
-    "noName": "Sin nombre"
+    "noName": "Sin nombre",
+    "summary": "Debes {owed} ({n}) · Los clientes te deben {owing} ({m})",
+    "wrong": "¿Algo mal? Corrígelo en",
+    "purchases": "Compras",
+    "sales": "Ventas",
+    "or": "o"
   },
   "stock": {
     "title": "Existencias",
     "why": "Las existencias que aún tienes al final del año no son un gasto de este año. Cuéntalas por lo que te costaron.",
-    "label": "Existencias el último día, a coste (GBP)",
     "save": "Guardar el recuento",
     "opening": "Existencias iniciales",
     "purchases": "Compras",
     "closing": "Existencias finales",
-    "sold": "Coste de lo vendido"
+    "sold": "Coste de lo vendido",
+    "question": "¿Cuánto valían tus existencias el {date}, a lo que te costaron?",
+    "nothing": "No tengo existencias"
   },
   "assets": {
     "title": "Lo que posee el negocio",
@@ -112,7 +118,7 @@
     "none": "No hay activos en el registro.",
     "description": "Qué es",
     "date": "Comprado el",
-    "cost": "Coste (GBP)",
+    "cost": "Coste",
     "rate": "Depreciación al año (%)",
     "car": "Es un coche",
     "private": "Uso privado (%)",
@@ -123,7 +129,7 @@
     "depreciation": "Calcular depreciación",
     "soldTitle": "Se vendió un activo",
     "soldDate": "Vendido el",
-    "soldFor": "Vendido por (GBP)",
+    "soldFor": "Vendido por",
     "sold": "Registrar la venta",
     "choose": "Elige un activo",
     "steps": [
@@ -140,7 +146,8 @@
         "hint": "Si no lo sabes, deja los dos vacíos: tu contable te lo puede decir."
       }
     ],
-    "addTitle": "Añadir algo que compraste"
+    "addTitle": "Añadir algo que compraste",
+    "workings": "Cálculos"
   },
   "bridge": {
     "title": "Beneficio para impuestos",
@@ -149,16 +156,25 @@
     "addBack": "Sumar",
     "allowances": "Deducciones por inversión",
     "losses": "Pérdidas de años anteriores",
-    "taxable": "Beneficio imponible",
+    "taxable": "Beneficio para impuestos",
     "guidance": "Guía oficial",
-    "question": "{label}",
     "yes": "Sí",
     "no": "No",
     "unanswered": "Sin responder: no se cuenta en ningún sentido.",
-    "answered": "Respondido. Elige otra vez para cambiarlo."
+    "answered": "Respondido. Elige otra vez para cambiarlo.",
+    "soFar": "Hasta ahora {amount}",
+    "lossSoFar": "Pérdida hasta ahora {amount}",
+    "loss": "Pérdida {amount}",
+    "entertaining": "¿Los {amount} en atenciones fueron solo para ganar o conservar clientes?",
+    "lines": {
+      "notAllowable": "No cuenta para impuestos: {name}",
+      "private": "Parte privada de {name}",
+      "capital": "Equipo anotado como gasto: {name}",
+      "balancing": "Ajuste por lo que vendiste"
+    }
   },
   "prepayments": {
-    "title": "Pagado por adelantado y debido sin facturar",
+    "title": "Gastos que pasan de un año a otro",
     "why": "Un gasto que cubre meses después del cierre pertenece en parte al año siguiente.",
     "proposal": "{description}: {amount} {kind}",
     "prepayment": "pagado por adelantado",
@@ -173,13 +189,13 @@
     "toSort": "{count} por mirar"
   },
   "opening": {
-    "title": "Posición inicial",
+    "title": "Si ya tenías actividad",
     "why": "Si ya operabas antes de usar la aplicación, introduce cómo estaban las cuentas el día anterior al comienzo de este año. Tu capital se calcula con el resto.",
-    "bank": "Saldo de {name} (GBP)",
+    "bank": "Saldo de {name}",
     "supplierRef": "Una factura de proveedor sin pagar: referencia",
     "supplierDate": "Fecha de la factura",
-    "supplierAmount": "Importe (GBP)",
-    "stock": "Existencias a coste (GBP)",
+    "supplierAmount": "Importe",
+    "stock": "Existencias a coste",
     "save": "Guardar la posición inicial",
     "saved": "Guardado. Tu capital es {amount}.",
     "inCredit": "Con saldo",
@@ -197,8 +213,7 @@
         "title": "¿Debías algo a un proveedor?",
         "hint": "Está todo en su factura. Déjalo vacío si no debías nada."
       }
-    ],
-    "side": "Solo si ya tenías actividad"
+    ]
   },
   "approve": {
     "title": "Aprobar el año",
@@ -215,8 +230,9 @@
     "cancel": "Todavía no",
     "reopenConfirmTitle": "¿Reabrir {range}?",
     "keepLocked": "Dejarlo bloqueado",
-    "notYetOne": "Todavía no: falta 1 cosa. Resuélvela o deja una nota.",
-    "notYet": "Todavía no: faltan {count} cosas. Resuélvelas o deja una nota en cada una."
+    "left": "Faltan {count} cosas. Hazlas o deja una nota en cada una.",
+    "leftOne": "Falta 1 cosa. Hazla o deja una nota.",
+    "notOver": "El año no ha terminado: no podrás añadir nada hasta el {end}."
   },
   "noYearTitle": "Todavía no hay año",
   "noYearBody": "Crea el año y añade primero tus cuentas de banco y efectivo.",
@@ -265,5 +281,6 @@
     "customersNotConfirmed": "Las listas se confirmaron, pero no se pudo registrar la parte de clientes. Pulsa el botón otra vez.",
     "default": "No se pudo hacer. Inténtalo de nuevo en un momento."
   },
-  "forbiddenTitle": "Sin acceso"
+  "forbiddenTitle": "Sin acceso",
+  "onlyIf": "Solo si es tu caso"
 }

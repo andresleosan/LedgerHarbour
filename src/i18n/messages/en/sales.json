@@ -7,7 +7,7 @@
   "retry": "Try again",
   "readOnly": "You can look at this, but not change it. Ask the owner for edit access.",
   "tabsLabel": "Sales sections",
-  "tabs": { "invoices": "Invoices", "takings": "Takings", "payouts": "Payouts", "writtenOff": "Written off" },
+  "tabs": { "invoices": "Invoices", "takings": "Takings", "payouts": "Card payouts", "writtenOff": "Written off" },
   "common": {
     "date": "Date",
     "working": "Working...",
@@ -71,7 +71,6 @@
     "title": "Invoices",
     "owedTotal": "Still owed to you: {amount}",
     "emptyTitle": "No invoices yet",
-    "empty": "Create the first one above and it will show in this list.",
     "tableCaption": "Invoices and credit notes",
     "columns": { "number": "Number", "customer": "Customer", "date": "Date", "due": "Due", "total": "Total", "owed": "Still owed", "status": "Status", "actions": "Actions" },
     "creditNote": "Credit note",
@@ -93,7 +92,6 @@
     "beforeGst": "Total before GST: {amount}",
     "gstNote": "If your business is registered for GST, it is added for you. You will see the exact figure once the invoice is created.",
     "create": "Create invoice",
-    "created": "Invoice {number} created for {customer}: {net} before GST, {gst} GST, {total} in all.",
     "validation": {
       "gstNumber": "Enter your GST number: the invoice needs it.",
       "customer": "Enter the customer's name.",
@@ -101,36 +99,34 @@
       "dueDate": "The due date cannot be before the invoice date.",
       "description": "Describe what this line is for.",
       "amount": "Enter an amount above zero, for example 120.50."
-    }
+    },
+    "overduePart": "{amount} overdue",
+    "noDueDate": "No due date",
+    "days14": "14 days",
+    "days30": "30 days",
+    "dueSame": "{n} days, as on your last invoice. Change it if you agreed another date.",
+    "dueWhy": "Without a date we cannot tell you when it is late.",
+    "createFor": "Create invoice for {amount}",
+    "issueNote": "It gets its own number. To correct it later you would need a credit note.",
+    "search": "Search customer, number or amount"
   },
   "takings": {
-    "steps": [
-      {"title": "How much came in, and how?", "hint": "One row for each way of paying: card, cash, transfer."},
-      {"title": "What was the money for?", "hint": "Most days it is just sales."},
-      {"title": "Where does the cash go?", "hint": ""}
-    ],
     "title": "Takings",
     "intro": "What you take at the till, by card or by transfer. One day or one week at a time.",
     "emptyTitle": "No takings yet",
-    "empty": "No takings recorded yet.",
-    "tableCaption": "Recorded takings",
-    "columns": { "date": "Date", "method": "Paid by", "kind": "Type", "amount": "Amount, GST included", "gst": "GST in it", "status": "Status", "actions": "Actions" },
     "methods": { "cash": "Cash", "card": "Card", "transfer": "Bank transfer", "other": "Other" },
     "kinds": { "sales": "Sales", "service_charge": "Service charge", "tip": "Tips", "deposit": "Deposits" },
     "cancelled": "Cancelled",
-    "recorded": "Recorded",
     "serviceChargeLine": "Service charge: {compulsory}. Passed to staff: {how}",
     "compulsory": "compulsory",
     "optional": "optional",
     "formTitle": "Record takings",
     "date": "Date of the takings",
-    "rowsLegend": "Takings for that date",
     "rowLabel": "Row {n}",
     "method": "Paid by",
     "kind": "Type",
     "amount": "Amount taken, GST included",
     "note": "Note (optional)",
-    "addRow": "Add another row",
     "removeRow": "Remove row {n}",
     "tipHint": "Tips are kept apart from your sales, and the app adds no GST to them.",
     "serviceChargeCompulsory": "Is the service charge compulsory?",
@@ -145,7 +141,7 @@
     "noCashAccount": "You have no cash account yet.",
     "noCashAccountLink": "Add one in your money accounts",
     "noIncomeHeading": "There is no income category you can use yet.",
-    "noIncomeHeadingLink": "Check your workbook settings",
+    "noIncomeHeadingLink": "See your categories",
     "save": "Record takings",
     "savedDetail": "Takings of {date} recorded: {amount}.",
     "cancel": "Cancel takings",
@@ -159,8 +155,20 @@
       "compulsory": "Say whether the service charge is compulsory.",
       "passed": "Say how the service charge is passed to staff.",
       "cashAccount": "Choose the cash account.",
-      "cashHeading": "Choose the category to file the cash under."
-    }
+      "cashHeading": "Choose the category to file the cash under.",
+      "none": "Enter what you took by card or in cash."
+    },
+    "card": "Card, GST included",
+    "cash": "Cash, GST included",
+    "addOther": "Add tips, a deposit or another way of paying",
+    "cashGoes": "The cash goes to {account}, filed under {category}.",
+    "change": "Change",
+    "addNote": "Add a note",
+    "alreadyThatDay": "You already recorded {amount} for this day. This will be added to it.",
+    "notInvoices": "Leave out money for invoices you sent: those sales are already counted.",
+    "seeUnpaid": "See unpaid invoices",
+    "saveAmount": "Record {amount}",
+    "gstIn": "GST in it {amount}"
   },
   "payouts": {
     "steps": [
@@ -168,18 +176,16 @@
       {"title": "What did the card company take off?", "hint": "What is left should match the line on your bank statement."}
     ],
     "title": "Card payouts",
-    "intro": "What your card provider pays into your bank, after fees and refunds.",
+    "intro": "Takings are what customers paid. A payout is what the card company sent you, after its fee.",
     "emptyTitle": "No payouts yet",
-    "empty": "No payouts recorded yet.",
     "tableCaption": "Recorded payouts",
-    "columns": { "date": "Date", "provider": "Card provider", "reference": "Reference", "gross": "Card takings covered", "fees": "Fees", "refunds": "Refunds", "payout": "Paid to you", "status": "Status", "actions": "Actions" },
+    "columns": { "reference": "Reference", "gross": "Card sales before fees", "fees": "Fees", "refunds": "Refunds", "payout": "Paid to you" },
     "cancelled": "Cancelled",
-    "recorded": "Recorded",
     "formTitle": "Record a payout",
     "date": "Payout date",
     "provider": "Card provider",
     "reference": "Reference (optional)",
-    "gross": "Card takings covered",
+    "gross": "Card sales before fees",
     "fees": "Fees taken",
     "refunds": "Refunds",
     "payoutPreview": "You should receive: {amount}",
@@ -247,31 +253,33 @@
     "paid": "Paid so far",
     "owed": "Still owed",
     "paymentStatus": "Payment",
-    "howPaid": "An invoice becomes paid when you match the money to it in Bank › Accounts and statements.",
-    "howPaidLink": "Open Accounts and statements",
     "openPdf": "Open the PDF",
     "writtenOffNote": "Written off on {date}. Lost before GST: {net}. GST waiting: {gst}.",
     "reliefDoneNote": "GST relief accepted on {date}.",
-    "actionsTitle": "What you can do",
+    "actionsTitle": "Something wrong with this invoice?",
     "noActions": "There is nothing more to do with this document.",
     "credit": {
       "question": "The customer is owed a refund or a discount",
-      "hint": "A credit note takes money off this invoice, for example for a refund or a mistake. Leave the amount empty to take off everything still left on it.",
+      "hint": "A credit note takes money off this invoice, for example for a refund or a mistake.",
       "date": "Credit note date",
-      "amount": "Amount to take off, GST included (optional)",
+      "amount": "Amount to take off, GST included",
       "reason": "Reason (optional)",
       "submit": "Issue credit note",
-      "done": "Credit note {number} issued for {amount}.", "confirmTitle": "Issue a credit note for {amount}, all that is left on {number}?", "confirm": "You left the amount empty, so it takes off the whole invoice.",
-      "invalidAmount": "Enter an amount above zero, such as 25.00, or leave it empty."
+      "done": "Credit note {number} issued for {amount}.", "confirmTitle": "Issue a credit note for {amount}, all that is left on {number}?", "confirm": "It takes off the whole invoice.",
+      "invalidAmount": "Enter an amount above zero, such as 25.00.",
+      "howMuch": "How much do you take off?",
+      "all": "All of it ({amount})",
+      "part": "Part of it"
     },
     "void": {
       "question": "I sent this by mistake",
       "hint": "Cancelling reverses it as if it had never been sent. This is only possible while nothing has been paid or taken off.",
       "date": "Cancellation date",
-      "submit": "Cancel it",
+      "submit": "Cancel invoice",
       "confirmTitle": "Cancel {number}?",
       "confirm": "The app reverses it as if it had never been sent. This cannot be undone.",
-      "done": "{number} cancelled."
+      "done": "{number} cancelled.",
+      "submitNote": "Cancel credit note"
     },
     "writeOff": {
       "question": "The customer will not pay",
@@ -280,7 +288,8 @@
       "submit": "Write off {amount}",
       "confirmTitle": "Write off {amount} still owed on {number}?",
       "confirm": "The part before GST becomes a loss for the business. This cannot be undone.",
-      "done": "{number} written off."
+      "done": "{number} written off.",
+      "checkFirst": "Check your bank lines first: the payment may be waiting there."
     },
     "relief": {
       "question": "Claim back the GST on this written-off invoice",
@@ -289,6 +298,18 @@
       "submit": "Accept GST relief",
       "done": "GST relief accepted."
     },
-    "validation": { "date": "Choose a date." }
+    "validation": { "date": "Choose a date." },
+    "actionsTitleNote": "Something wrong with this credit note?",
+    "ready": "Invoice {number} is ready. We do not send it for you: send the PDF to {customer}.",
+    "owedNow": "{amount} still owed",
+    "noDueDate": "No due date",
+    "sharePdf": "Share the PDF",
+    "paidQuestion": "Has {customer} paid you?",
+    "paidBankLead": "Into your bank:",
+    "paidBank": "import the statement, and when the payment shows in To review, choose this invoice.",
+    "importStatement": "Import statement",
+    "toReview": "See the bank lines",
+    "paidCashLead": "In cash:",
+    "paidCash": "pay it into the bank and choose this invoice when that line arrives. Do not add it as takings or as money in: the sale would count twice."
   }
 }

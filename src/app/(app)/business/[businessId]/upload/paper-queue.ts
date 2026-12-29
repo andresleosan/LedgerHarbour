@@ -259,6 +259,8 @@ export class PaperQueue {
     });
     return invoiceId;
   }
+  /** Asked again after something was done with it here. */
+  async look(key: string): Promise<void> { await this.ask([key]); }
   private async act(key: string, run: () => Promise<boolean>): Promise<void> {
     this.update(key, { busy: true, failedAction: false });
     const done = await run().catch(() => false);

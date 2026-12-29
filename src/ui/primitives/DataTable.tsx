@@ -7,6 +7,8 @@ export interface Column<Row> {
   align?: "start" | "end";                // "end" for amounts; adds tabular-nums
   primary?: boolean;                      // exactly one column: the card's title
   hideLabelInCard?: boolean;
+  nowrap?: boolean;                       // dates: never broken in two lines; "end" amounts never are
+  hideOnPhone?: boolean | ((row: Row) => boolean); // left out of the phone layout, always or for the rows that say so
   lead?: boolean;                         // compact only: the value beside the title; without one, the last amount column
 }
 export interface DataTableProps<Row> {
@@ -50,7 +52,7 @@ export function DataTable<Row>({ caption, captionHidden, columns, rows, rowKey, 
               <Fragment key={rowKey(row)}>
                 <tr role="row" data-testid={rowTestId?.(row)}>
                   {columns.map((column) => (
-                    <td key={column.key} role="cell" className={[column.align === "end" ? "lh-align-end" : "", column.primary ? "lh-table-primary" : "", column.hideLabelInCard ? "lh-table-nolabel" : "", column.key === lead ? "lh-table-lead" : ""].filter(Boolean).join(" ") || undefined}>
+                    <td key={column.key} role="cell" className={[column.align === "end" ? "lh-align-end" : "", column.primary ? "lh-table-primary" : "", column.hideLabelInCard ? "lh-table-nolabel" : "", column.key === lead ? "lh-table-lead" : "", column.nowrap ? "lh-nowrap" : "", (typeof column.hideOnPhone === "function" ? column.hideOnPhone(row) : column.hideOnPhone) ? "lh-phone-hidden" : ""].filter(Boolean).join(" ") || undefined}>
                       <span className="lh-table-label" aria-hidden="true">{column.header}</span>
                       <span>{column.cell(row)}</span>
                     </td>

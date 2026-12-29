@@ -39,9 +39,9 @@ function rows(page: Page, region: string, card: string) {
     .map((text) => text.replace(/\s+/g, " "));
 }
 
-/** The figures of one account, with their labels. On the phone the table is a list of cards. */
+/** The figures of one account, with their labels. On the phone the table is a list of cards, where an opening balance of zero is not shown: it is read all the same. */
 async function accountRow(page: Page, region: string, account: string): Promise<string[]> {
-  const cells = page.getByRole("region", { name: region, exact: true }).getByRole("row").filter({ hasText: account }).getByRole("cell");
+  const cells = page.getByRole("region", { name: region, exact: true }).getByRole("row").filter({ hasText: account }).getByRole("cell", { includeHidden: true });
   await expect(cells).toHaveCount(5);
   return (await cells.allTextContents()).slice(1).map((text) => text.replace(/\s+/g, " ").replace(/^(.*?)\s*(-?£.*)$/, "$1: $2"));
 }
@@ -81,7 +81,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await api(page, `${base}/transfers`, "POST", { fromAccountId: bank.id, toAccountId: cash.id, date, amount: "200.00", headingId: heading("Loans").id });
 
   await page.reload();
-  const workbook = page.getByRole("region", { name: "Your workbook" });
+  const workbook = page.getByRole("region", { name: "Your accountant's workbook (Excel)" });
   await expect(workbook).toContainText("Your accountant's workbook with this year's 7 movements filled in.", firstCompile);
   await expect(workbook).toContainText("Current Account: 5 of 30 rows used");
   await expect(workbook).toContainText("Cash Float: 2 of 20 rows used");
@@ -94,7 +94,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await openTotals(page);
   expect(await rows(page, "Totals by category", "Income")()).toEqual(["Sales: £120.00", "Subtotal: £120.00"]);
   expect(await rows(page, "Totals by category", "Cost of sales")()).toEqual(["Stock bought: -£25.15", "Subtotal: -£25.15"]);
-  expect(await rows(page, "Totals by category", "Expenses")()).toEqual(["Premises: -£7.50", "Subtotal: -£7.50"]);
+  expect(await rows(page, "Totals by category", "Costs")()).toEqual(["Premises: -£7.50", "Subtotal: -£7.50"]);
   expect(await rows(page, "Totals by category", "Equity")()).toEqual(["Owner drawings: -£45.00", "Subtotal: -£45.00"]);
   // The transfer nets to zero on its code, and zero rows are hidden.
   await expect(totals.getByRole("article", { name: "Liabilities", exact: true })).toHaveCount(0);
@@ -132,7 +132,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
 
   await page.goto(`/business/${businessId}/year?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Para tu contable" })).toBeVisible();
-  const libro = page.getByRole("region", { name: "Tu libro de cuentas" });
+  const libro = page.getByRole("region", { name: "El libro de tu contable (Excel)" });
   await expect(libro.getByRole("heading", { name: "Todavía no se puede descargar el libro" })).toBeVisible(firstCompile);
   await expect(libro).toContainText("1 movimiento usa una categoría que el libro de tu contable ya no acepta.");
   await expect(libro).toContainText("La hoja Cash Float tiene sitio para 2 filas y este año tiene 3. Pide a tu contable que añada filas al libro.");

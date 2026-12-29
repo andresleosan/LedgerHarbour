@@ -141,26 +141,32 @@ describe("AppShell markup", () => {
     }
   });
 
-  it("shows only My businesses and More when no business is open, and points no tab at a business", () => {
+  /** With no business open: the logo, the account and the page, and nothing that points at a business. */
+  const expectBare = (html: string) => {
+    expect(html).toContain('class="app-shell" data-bare=""');
+    expect(navs(html)).toEqual([]);
+    expect([...html.matchAll(/data-nav-key="([^"]+)"/g)].map((match) => match[1])).toEqual(["portfolio"]);
+    expect(html).not.toContain("shell-business-button");
+    // Only the language switch may keep the address it is on.
+    for (const [link] of html.matchAll(/<a [^>]*href="\/business\/[^>]*>/g)) expect(link).toContain('lang="');
+    expect(html).toMatch(/class="shell-brand" href="\/portfolio/);
+    expect(html).toContain("shell-account-menu");
+    expect(html).toContain("Sign out");
+  };
+
+  it("leaves only the logo, the account and the page when no business is open", () => {
     path = "/portfolio";
     const html = render("en");
     path = "/business/business-1/movements";
-    const bar = html.slice(html.indexOf('<nav class="shell-tabbar"'), html.indexOf("</nav>", html.indexOf('<nav class="shell-tabbar"')));
-    expect(bar.match(/class="shell-tab"/g)).toHaveLength(2);
-    expect(bar).not.toContain("/business/");
-    expect(html).toContain("Choose a business to see its pages");
+    expectBare(html);
+    expect(render("en")).not.toContain("data-bare");
   });
 
-  it("treats a business that is not active as no business open, and shows its status in the switcher", () => {
+  it("treats a business that is not active as no business open, and shows its status in the switcher of another", () => {
     path = "/business/business-2/movements";
     const html = render("en");
     path = "/business/business-1/movements";
-    const bar = html.slice(html.indexOf('<nav class="shell-tabbar"'), html.indexOf("</nav>", html.indexOf('<nav class="shell-tabbar"')));
-    expect(bar.match(/class="shell-tab"/g)).toHaveLength(2);
-    expect(bar).not.toContain("/business/");
-    expect(html).toContain("Choose a business to see its pages");
-    expect(html).not.toContain('data-nav-key="bank"');
-    expect(html).toMatch(/business-option-disabled[^]*Closed Corner[^]*Inactive/);
-    expect(html).toContain("Choose a business</span>");
+    expectBare(html);
+    expect(render("en")).toMatch(/business-option-disabled[^]*Closed Corner[^]*Inactive/);
   });
 });

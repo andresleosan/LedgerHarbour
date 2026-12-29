@@ -31,7 +31,7 @@ async function openPendingReview(page: Page, businessId: string): Promise<string
   expect(invoiceId).toBeTruthy();
   // An invoice to review opens on the simple screen (LH-082); these checks are of the full form.
   await page.goto(`${await link.getAttribute("href")}&view=form`);
-  await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible(firstCompile);
   return invoiceId as string;
 }
 
@@ -74,13 +74,13 @@ test("owner categorises invoices from the chart of accounts, gets the supplier's
   const firstId = await openPendingReview(page, businessId);
   const category = page.getByLabel("Category", { exact: true });
   await expect(category).toBeVisible();
-  expect(await category.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Income", "Cost of sales", "Expenses", "Assets", "Liabilities", "Equity"]);
-  await expect(category.locator("optgroup[label='Expenses'] option")).toHaveText(["Premises", "Staff costs", "Phone"]);
+  expect(await category.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Income", "Cost of sales", "Costs", "Assets", "Liabilities", "Equity"]);
+  await expect(category.locator("optgroup[label='Costs'] option")).toHaveText(["Premises", "Staff costs", "Phone"]);
   await expect(category.locator("option", { hasText: "Motor - do not use" })).toHaveCount(0);
 
   // Confirm the extracted fields first so that the only thing missing for approval is the category.
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expectToast(page, "Correction saved.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectToast(page, "Saved.");
   // The list files the model's category by itself; without one the approval is refused.
   expect((await browserApiRequest(page, `/api/invoices/${firstId}/review`, { method: "PATCH", data: { coding: [] } })).status).toBe(200);
   const uncoded = await browserApiRequest(page, `/api/invoices/${firstId}/review`, { method: "PATCH", data: { action: "approve" } });
@@ -96,8 +96,8 @@ test("owner categorises invoices from the chart of accounts, gets the supplier's
   await expect(approve).toBeEnabled();
 
   await category.selectOption({ label: "Premises" });
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expectToast(page, "Correction saved.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectToast(page, "Saved.");
   await approve.click();
   await expectToast(page, "Invoice approved.");
   await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
@@ -121,8 +121,8 @@ test("owner categorises invoices from the chart of accounts, gets the supplier's
   await page.getByLabel("Amount 2").fill("20");
   await expect(page.getByText("Left to assign: £0.00")).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expectToast(page, "Correction saved.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectToast(page, "Saved.");
   await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
 
   await page.reload();

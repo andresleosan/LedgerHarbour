@@ -15,7 +15,7 @@
 .facts dd { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 1rem; border: 1px solid #0b7772; border-radius: 10px; background: #fff; color: #075b57; font: inherit; font-weight: 750; text-decoration: none; cursor: pointer; }
 .button:hover { background: #edf7f3; }
-.button:focus-visible { outline: 3px solid #8b452f; outline-offset: 2px; }
+.button:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
 .button:disabled { opacity: 0.6; cursor: wait; }
 .buttonPrimary { background: #0b7772; color: #fff; }
 .buttonPrimary:hover { background: #075b57; }

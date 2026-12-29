@@ -23,6 +23,10 @@
 .totals dt { color: var(--lh-ink-muted); }
 .totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* What waits for a category: one line that leads to where it is given. */
+.waiting { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); color: var(--lh-warning-ink); font-weight: 600; text-decoration: none; }
+.waiting:hover span { text-decoration: underline; }
+
 /* One line per movement, by month. */
 .month { margin: 0; font-size: var(--lh-text-md); }
 .month::first-letter { text-transform: uppercase; }

@@ -1,17 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import type { SupportedLocale } from "@/i18n/config";
 import { t } from "@/modules/experience/text";
 import { humanLabel } from "@/ui/labels/human-label";
-import { Badge, Button, ConfirmDialog, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
+import { Badge, ConfirmDialog, ErrorState, LoadingState, Notice, PageHeader, Row, RowMore, Rows, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import type { PageAccess } from "../_lib/page-access";
-import { RowMore } from "../_lib/RowMore";
 import s from "../_lib/settings.module.css";
 import InvitationsSection from "./InvitationsSection";
 
@@ -24,25 +22,22 @@ type Member = {
 type ErrorPayload = { error?: { code?: string } };
 type RowAction = "makeManager" | "remove" | "transfer";
 
-/** Which buttons a member row shows, and which sit behind "More" (plan 10.2). Pure, so a test can pin it. */
-export function rowActions(member: Pick<Member, "role" | "capabilities" | "isSelf">): { visible: RowAction[]; more: RowAction[] } {
-  if (member.isSelf) return { visible: [], more: [] };
+/** What a member row offers behind «⋯», in order. Pure, so a test can pin it. */
+export function rowActions(member: Pick<Member, "role" | "capabilities" | "isSelf">): RowAction[] {
+  if (member.isSelf) return [];
   const caps = member.capabilities;
-  const callerIsOwner = caps.includes("invite_members");
-  if (member.role === "accountant" || member.role === "viewer") return { visible: callerIsOwner ? ["remove"] : [], more: [] };
+  const actions: RowAction[] = [];
+  if (member.role === "accountant" || member.role === "viewer") return caps.includes("invite_members") ? ["remove"] : [];
   if (member.role === "administrator") {
-    if (caps.includes("set_general_admin")) {
-      return { visible: ["makeManager", "remove"], more: caps.includes("transfer_ownership") ? ["transfer"] : [] };
-    }
-    return { visible: caps.includes("remove_administrator") ? ["remove"] : [], more: [] };
+    if (caps.includes("set_general_admin") || caps.includes("remove_administrator")) actions.push("remove");
+    if (caps.includes("set_general_admin")) actions.push("makeManager");
+    if (caps.includes("set_general_admin") && caps.includes("transfer_ownership")) actions.push("transfer");
   }
   if (member.role === "general_admin") {
-    const visible: RowAction[] = [];
-    if (caps.includes("remove_general_admin")) visible.push("remove");
-    if (caps.includes("transfer_ownership")) visible.push("transfer");
-    return { visible, more: [] };
+    if (caps.includes("remove_general_admin")) actions.push("remove");
+    if (caps.includes("transfer_ownership")) actions.push("transfer");
   }
-  return { visible: [], more: [] };
+  return actions;
 }
 
 export default function MembersView({ businessId, access }: { businessId: string; access: PageAccess | null }) {
@@ -90,8 +85,8 @@ export default function MembersView({ businessId, access }: { businessId: string
 
   if (!mayList) {
     return (
-      <div className={s.page}>
-        <PageHeader title={t(locale, "members.people.title")} description={access ? t(locale, "members.people.description", { business: access.businessName }) : t(locale, "members.people.descriptionNoName")} />
+      <div className="lh-page">
+        <PageHeader title={t(locale, "members.people.title")} />
         <Notice tone="info">{t(locale, "members.people.notAllowed", { role: humanLabel("role", access!.role, locale) })}</Notice>
       </div>
     );
@@ -101,8 +96,8 @@ export default function MembersView({ businessId, access }: { businessId: string
   const failure = (response: Response, payload: ErrorPayload) =>
     response.status === 403 || payload.error?.code === "INSUFFICIENT_CAPABILITY" ? t(locale, "members.people.noPermission") : t(locale, "members.people.actionError");
 
-  const change = async (member: Member, key: string, request: () => Promise<Response>, done: string) => {
-    setBusy(key);
+  const change = async (member: Member, request: () => Promise<Response>, done: string) => {
+    setBusy(member.membershipId);
     setRowErrors((current) => { const next = { ...current }; delete next[member.membershipId]; return next; });
     try {
       const response = await request();
@@ -124,7 +119,7 @@ export default function MembersView({ businessId, access }: { businessId: string
   const makeManager = async (member: Member) => {
     const person = personOf(member);
     if (!(await confirm({ title: t(locale, "members.people.makeManagerTitle", { person }), body: t(locale, "members.people.makeManagerBody"), confirmLabel: t(locale, "members.people.makeManager"), cancelLabel: t(locale, "members.people.cancel"), tone: "default" }))) return;
-    await change(member, `${member.membershipId}:makeManager`, () => patch(member, "set_general_admin"), t(locale, "members.people.madeManager", { person }));
+    await change(member, () => patch(member, "set_general_admin"), t(locale, "members.people.madeManager", { person }));
   };
 
   const removeAccess = async (member: Member) => {
@@ -133,7 +128,7 @@ export default function MembersView({ businessId, access }: { businessId: string
     const request = member.role === "accountant" || member.role === "viewer"
       ? () => fetch(`${api}/invited-members/${encodeURIComponent(member.membershipId)}`, { method: "DELETE" })
       : () => patch(member, member.capabilities.includes("remove_general_admin") ? "remove_general_admin" : "remove_administrator");
-    await change(member, `${member.membershipId}:remove`, request, t(locale, "members.people.removed", { person }));
+    await change(member, request, t(locale, "members.people.removed", { person }));
   };
 
   const openTransfer = (member: Member) => { setTransferError(null); setTransferTarget(member); };
@@ -166,68 +161,59 @@ export default function MembersView({ businessId, access }: { businessId: string
     else openTransfer(member);
   };
 
-  // On top only while somebody waits.
-  const requestsLink = (
-    <Link className={s.linkRow} href={hrefFor(`/business/${businessId}/members`)}>
-      <span>{t(locale, "members.people.requests")}</span>
-      {waiting > 0 ? <Badge tone="warning">{t(locale, "members.people.requestsWaiting", { count: waiting })}</Badge> : null}
-    </Link>
-  );
+  const requestsHref = hrefFor(`/business/${businessId}/members`);
+  const isOwner = access ? access.isOwner : members?.some((member) => member.capabilities.includes("invite_members")) ?? false;
   const transferPerson = transferTarget ? personOf(transferTarget) : "";
   const retry = { label: t(locale, "members.people.retry"), onClick: () => { setLoadError(null); void load(); } };
 
-  return (
-    <div className={s.page}>
-      <PageHeader title={t(locale, "members.people.title")} description={access ? t(locale, "members.people.description", { business: access.businessName }) : t(locale, "members.people.descriptionNoName")} />
-      <section className="lh-card" aria-labelledby="people-title">
-        <div className={s.section}>
-          <h2 id="people-title">{t(locale, "members.people.listTitle")}</h2>
-          {loadError === "denied" ? <Notice tone="info">{t(locale, "members.people.noPermission")}</Notice> : null}
-          {loadError === "load" ? <ErrorState title={t(locale, "members.people.loadError")} body={t(locale, "members.people.actionError")} retry={retry} /> : null}
-          {loadError === null && members === null ? <LoadingState label={t(locale, "members.people.listTitle")} /> : null}
-          {loadError === null && members !== null ? (
-            <>
-              {waiting > 0 ? requestsLink : null}
-              <ul className={s.rows} aria-labelledby="people-title">
-                  {members.map((member) => {
-                    const { visible, more } = rowActions(member);
-                    const person = personOf(member);
-                    const role = humanLabel("role", member.role, locale);
-                    const rowBusy = busy?.startsWith(`${member.membershipId}:`) ?? false;
-                    const label = (action: RowAction) => t(locale, "members.people.actionFor", { action: labels[action], person });
-                    return (
-                      <li className={s.row} key={member.membershipId}>
-                        <div className={s.rowMain}>
-                          <p className={s.rowTitle}>{member.email ?? role}</p>
-                          {member.email ? <p className={s.rowMeta}>{role}</p> : null}
-                          {member.isSelf ? <Badge tone="neutral">{t(locale, "members.people.you")}</Badge> : null}
-                        </div>
-                        {visible.length > 0 || more.length > 0 ? (
-                          <div className={s.errorSlot}>
-                            {rowErrors[member.membershipId] ? <Notice tone="error">{rowErrors[member.membershipId]}</Notice> : null}
-                            <div className="lh-row-actions">
-                              {visible.map((action) => (
-                                <Button key={action} variant={action === "makeManager" ? "primary" : "secondary"} aria-label={label(action)} busy={busy === `${member.membershipId}:${action}`} disabled={rowBusy} onClick={() => run(member, action)}>{labels[action]}</Button>
-                              ))}
-                              {more.length > 0 ? (
-                                <RowMore label={t(locale, "members.people.actionFor", { action: t(locale, "members.people.more"), person })} title={person} more={t(locale, "members.people.more")} actions={more.map((action) => ({ label: labels[action], onSelect: () => run(member, action) }))} />
-                              ) : null}
-                            </div>
-                          </div>
-                        ) : rowErrors[member.membershipId] ? <Notice tone="error">{rowErrors[member.membershipId]}</Notice> : null}
-                      </li>
-                    );
-                  })}
-              </ul>
-              {waiting > 0 ? null : requestsLink}
-              <RoleGuide locale={locale} />
-            </>
-          ) : null}
-        </div>
-      </section>
-      {(access ? access.isOwner : members?.some((member) => member.capabilities.includes("invite_members"))) ? (
-        <InvitationsSection businessId={businessId} locale={locale} onChanged={() => void load()} />
+  const people = (
+    <section className="lh-card" aria-labelledby="people-title">
+      <h2 className="sr-only" id="people-title">{t(locale, "members.people.listTitle")}</h2>
+      {loadError === "denied" ? <Notice tone="info">{t(locale, "members.people.noPermission")}</Notice> : null}
+      {loadError === "load" ? <ErrorState title={t(locale, "members.people.loadError")} body={t(locale, "members.people.actionError")} retry={retry} /> : null}
+      {loadError === null && members === null ? <LoadingState label={t(locale, "members.people.listTitle")} /> : null}
+      {loadError === null && members !== null ? (
+        <>
+          <Rows labelledBy="people-title">
+            {members.map((member) => {
+              const actions = rowActions(member);
+              const role = humanLabel("role", member.role, locale);
+              const error = rowErrors[member.membershipId];
+              return (
+                <Row
+                  key={member.membershipId}
+                  title={member.email ?? role}
+                  detail={[member.email ? role : null, member.isSelf ? t(locale, "members.people.you") : null].filter(Boolean).join(" · ") || undefined}
+                  action={actions.length > 0 ? (
+                    <RowMore name={personOf(member)} disabled={busy === member.membershipId} actions={actions.map((action) => ({ label: labels[action], onSelect: () => run(member, action) }))} />
+                  ) : undefined}
+                  below={error ? <Notice tone="error">{error}</Notice> : undefined}
+                />
+              );
+            })}
+            {waiting > 0 ? null : <Row title={t(locale, "members.people.requests")} href={requestsHref} />}
+          </Rows>
+          <RoleGuide locale={locale} />
+        </>
       ) : null}
+    </section>
+  );
+
+  return (
+    <div className="lh-page">
+      <PageHeader title={t(locale, "members.people.title")} />
+      {/* On top only while somebody waits. */}
+      {waiting > 0 ? (
+        <Rows label={t(locale, "members.people.requests")}>
+          <Row title={t(locale, "members.people.requests")} badge={<Badge tone="warning">{t(locale, "members.people.requestsWaiting", { count: waiting })}</Badge>} href={requestsHref} />
+        </Rows>
+      ) : null}
+      {isOwner ? (
+        <div className="lh-columns">
+          {people}
+          <aside><InvitationsSection businessId={businessId} locale={locale} alone={members?.length === 1} onChanged={() => void load()} /></aside>
+        </div>
+      ) : people}
       <ConfirmDialog
         open={transferTarget !== null && access !== null}
         tone="danger"

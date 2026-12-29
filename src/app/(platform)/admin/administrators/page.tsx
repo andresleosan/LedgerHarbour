@@ -10,5 +10,5 @@ export default async function PlatformAdministratorsPage({ searchParams }: { sea
   const query = await searchParams;
   const locale = query?.locale === "es" ? "es" : "en";
   const initialStatus = parseInitialStatus("administrators", query?.status);
-  return <PlatformAdminPanel key={`${locale}-${initialStatus}`} summary={summary} locale={locale} section="administrators" initialStatus={initialStatus} />;
+  return <PlatformAdminPanel key={`${locale}-${initialStatus}`} summary={summary} locale={locale} section="administrators" currentEmail={identity.email} initialStatus={initialStatus} />;
 }

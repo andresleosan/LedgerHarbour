@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { ceiling, upTo } from "../helpers/ceilings";
+import { openLine } from "../helpers/bank-lines";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -64,14 +65,14 @@ test("an owner without the accountant's workbook adds an account, imports a stat
   const trayRows = page.getByTestId("review-line");
   await expect(trayRows).toHaveCount(2, firstCompile);
   const fee = trayRows.filter({ hasText: "Bank fee" });
-  await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
+  await openLine(fee);
   await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
-  await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
+  await fee.getByRole("group", { name: "Categorías", exact: true }).getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
   await expect(page.getByTestId("review-filed")).toContainText("Comisiones y gastos del banco", firstCompile);
   await expect(trayRows).toHaveCount(1, firstCompile);
 
   await page.goto(`/business/${businessId}/year?locale=es`);
-  const workbook = page.getByRole("region", { name: "Tu libro de cuentas" });
+  const workbook = page.getByRole("region", { name: "El libro de tu contable (Excel)" });
   await expect(workbook).toContainText("Si trabajas con un contable, sube su libro y podrás descargarlo relleno.", firstCompile);
   await expect(workbook).not.toContainText("Todavía no se puede descargar el libro");
   await expect(workbook.getByRole("link", { name: "Descargar notas de cierre para tu contable" })).toBeVisible();
@@ -93,7 +94,9 @@ test("an owner without a workbook turns on the standard categories from the char
   await signIn(viewer, viewerEmail);
   await viewer.goto(`${link.pathname}${link.search}`);
   await viewer.getByRole("button", { name: "Accept" }).click(firstCompile);
-  await expect(viewer.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible(firstCompile);
+  // Accepting opens the business.
+  await expect(viewer).toHaveURL(new RegExp(`/business/${businessId}\\?`), firstCompile);
+  await expect(viewer.locator("#main h1")).toBeAttached(firstCompile);
   await viewer.goto(`/business/${businessId}/settings/chart?locale=en`);
   await expect(viewer.getByText("No categories yet.", { exact: false }).first()).toBeVisible(firstCompile);
   await expect(viewer.getByRole("button", { name: "Use the standard categories" })).toHaveCount(0);
@@ -102,7 +105,8 @@ test("an owner without a workbook turns on the standard categories from the char
   await page.goto(`/business/${businessId}/settings/chart?locale=en`);
   await page.getByRole("button", { name: "Use the standard categories" }).click(firstCompile);
   // Each standard category is listed and already connected to the chart account it came from.
-  await expect(page.getByLabel("Bank and financial charges", { exact: true })).toHaveValue("expense.bank_charges", firstCompile);
+  await page.locator("summary").filter({ hasText: /^Linked \(/ }).click(firstCompile);
+  await expect(page.getByRole("combobox", { name: "Bank and financial charges", exact: true })).toHaveValue("expense.bank_charges");
   await expect(page.getByRole("button", { name: "Use the standard categories" })).toHaveCount(0);
 });
 
@@ -117,9 +121,9 @@ test("when the workbook arrives later, the download names what is missing and th
   await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
   await api(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
 
-  // The standard categories are renamed on the workbook page; none shows its internal key there.
-  await page.goto(`/business/${businessId}/settings/workbook?locale=es`);
-  await expect(page.getByText("Comisiones y gastos del banco", { exact: true })).toBeVisible(firstCompile);
+  // The standard categories are renamed on the categories page; none shows its internal key there.
+  await page.goto(`/business/${businessId}/settings/categories?locale=es`);
+  await expect(page.locator("main .lh-row-title").getByText("Comisiones y gastos del banco", { exact: true })).toBeVisible(firstCompile);
   await expect(page.locator("main")).not.toContainText("expense.bank_charges");
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
@@ -127,15 +131,15 @@ test("when the workbook arrives later, the download names what is missing and th
   await page.locator("#statement-file").setInputFiles(statementFile([`15/03/${year},Bank fee,-7.50`]));
   await page.getByRole("region", { name: "Comprueba lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
   const fee = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
-  await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
+  await openLine(fee);
   await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
-  await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
+  await fee.getByRole("group", { name: "Categorías", exact: true }).getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
   await expect(page.getByTestId("review-filed")).toContainText("Comisiones y gastos del banco", firstCompile);
 
   // The accountant's workbook arrives after the owner has been sorting with the standard categories.
   await uploadTemplate(page, base, await buildSyntheticTemplate());
   await page.goto(`/business/${businessId}/year?locale=es`);
-  const workbook = page.getByRole("region", { name: "Tu libro de cuentas" });
+  const workbook = page.getByRole("region", { name: "El libro de tu contable (Excel)" });
   await expect(workbook).toContainText("Elige en Ajustes › Banco y año la hoja del libro de Banco principal.", firstCompile);
   await expect(workbook).toContainText("1 movimiento está ordenado con una categoría estándar de la app, que el libro de tu contable no tiene. Ponle una categoría del libro.");
   await expect(workbook).not.toContainText("ya no acepta");
@@ -147,27 +151,27 @@ test("when the workbook arrives later, the download names what is missing and th
   const sheet = page.getByRole("combobox", { name: "Hoja del libro de Banco principal", exact: true });
   await sheet.selectOption("Deposit Account", firstCompile);
   await expect(sheet).toHaveValue("Deposit Account");
-  await expect(page.getByText("Banco · hoja Deposit Account", { exact: true })).toBeVisible();
+  await expect(page.getByText("Banco · hoja Deposit Account")).toBeVisible();
   await sheet.selectOption("");
   await expect(sheet).toHaveValue("");
-  await expect(page.getByText("Banco · hoja Deposit Account", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Banco · hoja Deposit Account")).toHaveCount(0);
   await sheet.selectOption("Current Account");
-  await expect(page.getByText("Banco · hoja Current Account", { exact: true })).toBeVisible();
+  await expect(page.getByText("Banco · hoja Current Account")).toBeVisible();
 
   // The line sorted with a standard category goes back to «Por revisar» and gets one of the workbook's headings.
   await page.goto(`/business/${businessId}/movements?locale=es`);
   const sorted = page.getByRole("listitem").filter({ hasText: "Bank fee" });
   await sorted.locator("[data-row-for]").click(firstCompile);
   await sorted.getByRole("button", { name: /^Cambiar categoría/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Líneas del banco" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: /^Líneas del banco/ })).toBeVisible(firstCompile);
   const again = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
-  await again.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
+  await openLine(again);
   await again.getByLabel("¿Qué es?").fill("Phone");
-  await again.getByRole("button", { name: "Phone", exact: true }).click(firstCompile);
+  await again.getByRole("group", { name: "Categorías", exact: true }).getByRole("button", { name: "Phone", exact: true }).click(firstCompile);
   await expect(page.getByTestId("review-filed")).toContainText("Phone", firstCompile);
 
   await page.goto(`/business/${businessId}/year?locale=es`);
-  await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("region", { name: "El libro de tu contable (Excel)" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
 });
 
 test("an owner without a workbook adds a category of their own, renames it, and sorts a statement line into it at once", async ({ page, browserWithDiagnostics: browser }) => {
@@ -190,7 +194,8 @@ test("an owner without a workbook adds a category of their own, renames it, and 
   await expectToast(page, "Añadida: Café del equipo.");
   // Renamed on the same page, it is offered for sorting under its new name.
   await page.getByText(/^Gastos \(\d+\)$/).click();
-  await page.getByRole("button", { name: "Renombrar Café del equipo", exact: true }).click();
+  await page.getByRole("button", { name: "Más acciones para Café del equipo", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Renombrar", exact: true }).click();
   await page.getByLabel("Nuevo nombre para Café del equipo", { exact: true }).fill("Café y té");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expectToast(page, "Ahora se llama Café y té.");
@@ -201,7 +206,7 @@ test("an owner without a workbook adds a category of their own, renames it, and 
   await page.getByRole("region", { name: "Comprueba lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
   const trayRows = page.getByTestId("review-line");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
-  await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
+  await openLine(coffee);
   await coffee.getByLabel("¿Qué es?").fill("Café y té");
   await coffee.getByRole("button", { name: "Café y té", exact: true }).click(firstCompile);
   await expect(page.getByTestId("review-filed")).toContainText("Café y té", firstCompile);

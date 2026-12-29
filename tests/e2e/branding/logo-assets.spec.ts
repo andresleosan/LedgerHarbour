@@ -50,8 +50,8 @@ test("uses the full logo on login and in the authenticated shell", async ({ page
   await page.goto("/login");
   await expect(page.getByRole("img", { name: "LedgerHarbour" })).toBeVisible();
 
-  await page.getByLabel("Work email").fill("branding-task7@example.com");
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("branding-task7@example.com");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Signed in as");
 
   await page.goto("/portfolio");

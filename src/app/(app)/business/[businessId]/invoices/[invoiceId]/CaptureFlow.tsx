@@ -8,25 +8,28 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { guideEntry, type FieldGuideEntry } from "@/modules/documents/field-guide";
 import { formatDate, formatMoney } from "@/ui/format";
 import {
-  AmountInput, Button, ButtonLink, CategoryPicker, ChoiceCards, DateQuick, DocumentViewer, Field, GuidedStep, Notice, PageHeader, SegmentedChoice,
-  StickyActions, TextInput, WhereToFind, fillText, useCaptureText, useConfirm, useToast,
+  AmountInput, Button, ButtonLink, CategoryPicker, DocumentViewer, Field, GuidedStep, Notice, PageHeader, SegmentedChoice,
+  StickyActions, TextInput, WhereToFind, fillText, useCaptureText, useToast,
 } from "@/ui/primitives";
 import { pendingChanged } from "@/ui/shell/pending-count";
 import { AddAccountButton, openCashBox } from "@/ui/start-books/StartBooks";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { approvePaper, NOT_SAID, sendReview, singleCoding } from "../_components/approve-paper";
+import { NO_PAYMENT, PaymentQuestion, type PaymentDraft } from "../_components/PaymentQuestion";
 import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { noteReasons } from "../_components/pending-shared";
 import { useBankLine } from "../_components/useBankLine";
 import { FieldInput } from "./FieldInput";
 import { statementHref } from "../../upload/NotAnInvoice";
 import { queueFor } from "../../upload/paper-queue";
+import { OtherInvoice, sameIn, useOtherInvoice } from "./OtherInvoice";
 import { PaperPdf } from "./PaperPdf";
+import { SeePaper } from "./SeePaper";
 import styles from "./capture.module.css";
 import {
   accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, likelySuppliers, manualSteps, mustChooseCurrency, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
-  rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
+  rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import type { PendingInvoices } from "@/modules/invoices/pending-invoices";
 import { readersAgreed } from "@/modules/invoices/reader-choices";
@@ -36,6 +39,8 @@ import {
 } from "./review-shared";
 
 export type FlowView = "review" | "manual" | "done";
+/** The ones reviewed one after another: `skipped` are the ones left for later, which do not come up again in it. */
+interface Run { at: string; done: number; total: number; skipped?: string[] }
 
 export interface CaptureFlowProps {
   businessId: string;
@@ -101,7 +106,6 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const groupLabels = messages[locale].workbookSettings.groups;
   const toast = useToast();
   const approvedToast = useApprovedToast(businessId, locale);
-  const confirm = useConfirm();
   const [askBankLine, bankLineDialog] = useBankLine(locale);
   const router = useRouter();
 
@@ -109,7 +113,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
   /** Not in pounds: the paper's own amounts are not the ones to file, so the currency and the total are asked. What the paper says is kept to be shown. */
   const [foreignTotal] = useState(() => (mustChooseCurrency(payload.warnings, payload.invoice.confidenceData?.currencyReference) ? [payload.invoice.total, payload.invoice.currencyReference].filter(Boolean).join(" ") : null));
   const [values, setValues] = useState<Record<FieldKey, string>>(() => ({ ...valuesOf(payload.invoice), ...(foreignTotal === null ? {} : { currencyReference: "", total: "", subtotal: "", taxAmount: "" }) }));
-  const [drafts, setDrafts] = useState<Partial<Record<FieldKey, string>>>({});
+  const typedKey = `lh-capture-typed:${invoiceId}`;
+  /** What could not be saved when it was left for later is still in its box. */
+  const [drafts, setDrafts] = useState<Partial<Record<FieldKey, string>>>(() => { try { return JSON.parse(storage.get("session", typedKey) ?? "{}") as Partial<Record<FieldKey, string>>; } catch { return {}; } });
   const [warnings, setWarnings] = useState<ReaderWarning[]>(payload.warnings ?? []);
   /** Details read in more than one way, until the owner taps one. */
   const [choices, setChoices] = useState<FieldChoice[]>(payload.choices ?? []);
@@ -123,18 +129,18 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [adding, setAdding] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<PaymentAnswer>("");
-  const [accountId, setAccountId] = useState("");
-  const [paidOn, setPaidOn] = useState("");
-  const [amount, setAmount] = useState("");
+  const [payment, setPayment] = useState<PaymentDraft>(NO_PAYMENT);
+  const { answer, accountId, paidOn, amount } = payment;
+  /** How it stood when its line was opened, for «Cancel». */
+  const paymentBefore = useRef(NO_PAYMENT);
   /** Written by the owner: until then the payment's date and amount are the paper's, corrections included. */
   const paymentTyped = useRef({ paidOn: false, amount: false });
   const [view, setView] = useState<FlowView>(props.initialView);
   const [steps, setSteps] = useState<StepId[]>([]);
   const [stepIndex, setStepIndex] = useState(0);
   /** The one thing being changed on the review: a detail, the category or the payment. */
-  const [open, setOpen] = useState<FieldKey | "category" | "payment" | null>(null);
-  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | "statement" | "cash" | null>(null);
+  const [open, setOpen] = useState<FieldKey | "category" | "payment" | null>(() => (Object.keys(drafts)[0] as FieldKey | undefined) ?? null);
+  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | "statement" | "cash" | "later" | null>(null);
   /** It does not look like an invoice: nothing is asked of it until the owner says it is one. */
   const [isInvoice, setIsInvoice] = useState(() => props.initialView === "manual" || !(payload.warnings ?? []).some((warning) => warning.code === "paper_other"));
   const [stepError, setStepError] = useState<string | null>(null);
@@ -153,8 +159,11 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [allClear, setAllClear] = useState(true);
   /** What still waits in "To review" besides invoices: an unread photo, a bank line, a date. */
   const [elsewhere, setElsewhere] = useState(0);
+  /** The ones left for later, once no other is left. */
+  const [laterLeft, setLaterLeft] = useState(0);
   /** Its place among the ones reviewed one after another: "2 of 5". */
-  const [run, setRun] = useState<{ at: string; done: number; total: number } | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const other = useOtherInvoice(payload.repeats);
   /** False while a paper that came up by itself has only just come up. */
   const [seen, setSeen] = useState(() => {
     try { return (JSON.parse(storage.get("session", `lh-review-run:${businessId}`) ?? "null") as { at?: string } | null)?.at !== invoiceId; } catch { return true; }
@@ -196,6 +205,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   // ---- Setup: the paper kind remembered for this invoice, the payment draft, the suppliers and the recent categories.
   useEffect(() => {
     storage.set("local", `lh-paper:${invoiceId}`, props.initialPaper);
+    storage.set("session", typedKey, null);
     const recent = storage.get("local", recentKey);
     if (recent) try { setRecentIds((JSON.parse(recent) as string[]).filter((id) => typeof id === "string")); } catch { /* ignore */ }
     const stored = storage.get("session", paymentKey);
@@ -208,21 +218,20 @@ export function CaptureFlow(props: CaptureFlowProps) {
     };
     if (stored) {
       try {
-        const saved = JSON.parse(stored) as { answer: PaymentAnswer; accountId: string; paidOn: string; amount: string };
-        setAnswer(saved.answer); setAccountId(saved.accountId); setPaidOn(saved.paidOn); setAmount(saved.amount);
+        const saved = JSON.parse(stored) as PaymentDraft;
+        setPayment(saved);
         keepTyped(saved);
       } catch { /* ignore */ }
     } else if (paidBefore?.paymentStatus) {
-      setAnswer(answerFromStored(paidBefore.paymentStatus, paidAccount));
-      setAccountId(paidBefore.paidAccountId ?? ""); setPaidOn(paidBefore.paidOn ?? ""); setAmount(paidBefore.amountDebited ?? "");
+      setPayment({ answer: answerFromStored(paidBefore.paymentStatus, paidAccount), accountId: paidBefore.paidAccountId ?? "", paidOn: paidBefore.paidOn ?? "", amount: paidBefore.amountDebited ?? "" });
       keepTyped({ paidOn: paidBefore.paidOn ?? "", amount: paidBefore.amountDebited ?? "" });
     } else if (saysPaid(props.initialPaper, payload.warnings ?? []) && canPayFromAccount) {
       // Paid already, and there is only one place it can have been paid from: that is the answer proposed.
       const only = accounts.filter((account) => account.isActive);
       const proposal = proposedPayment(values, only);
-      if (only.length === 1 && proposal.paidOn && proposal.amount) { setAnswer(only[0].kind === "cash" ? "cash" : "account"); setAccountId(only[0].id); setPaidOn(proposal.paidOn); setAmount(proposal.amount); }
+      if (only.length === 1 && proposal.paidOn && proposal.amount) setPayment({ answer: only[0].kind === "cash" ? "cash" : "account", accountId: only[0].id, paidOn: proposal.paidOn, amount: proposal.amount });
     }
-    try { const stored = JSON.parse(storage.get("session", runKey) ?? "null") as typeof run; if (stored?.at === invoiceId) { setRun(stored); if (props.initialView === "review") focusTitle(); } } catch { /* ignore */ }
+    try { const stored = JSON.parse(storage.get("session", runKey) ?? "null") as Run | null; if (stored?.at === invoiceId) setRun(stored); } catch { /* ignore */ }
     let active = true;
     if (props.initialView === "manual") void fetch(`/api/businesses/${businessId}/profile`).then(async (response) => {
       const profile = response.ok ? await response.json() as { profile?: { gst?: { registered?: boolean } } } : null;
@@ -242,8 +251,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const inPounds = (drafts.currencyReference ?? values.currencyReference).trim().toUpperCase() === "GBP";
   useEffect(() => {
     if (answer !== "account" && answer !== "cash") return;
-    if (!paymentTyped.current.paidOn && paperPayment.paidOn) setPaidOn(paperPayment.paidOn);
-    if (!paymentTyped.current.amount && (paperPayment.amount || !inPounds)) setAmount(paperPayment.amount);
+    if (!paymentTyped.current.paidOn && paperPayment.paidOn) setPayment((now) => ({ ...now, paidOn: paperPayment.paidOn }));
+    if (!paymentTyped.current.amount && (paperPayment.amount || !inPounds)) setPayment((now) => ({ ...now, amount: paperPayment.amount }));
   }, [answer, paperPayment.paidOn, paperPayment.amount, inPounds]);
 
   // The payment answer is kept on this phone until approval sends it (the server only stores it then).
@@ -299,6 +308,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
     setStepError(null);
     if (next !== "done") setUrl(next);
   };
+
+  // Once «2 of 8» is drawn: it goes beside the title, which is made again for it and would lose the focus.
+  const inRun = run !== null;
+  useEffect(() => { if (inRun && props.initialView === "review") focusTitle(); }, [inRun, props.initialView]);
 
   // Focus moves are asked for before a screen change and done once the new screen is drawn.
   useEffect(() => {
@@ -460,19 +473,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
     }
   };
 
-  const chooseAnswer = (next: string) => {
-    const nextAnswer = next as PaymentAnswer;
-    if (nextAnswer === "cash" && canOpenCash) { void openCash(); return; }
-    setAnswer(nextAnswer);
+  const changePayment = (next: PaymentDraft, typed?: "paidOn" | "amount") => {
+    if (typed) paymentTyped.current[typed] = next[typed] !== "";
+    setPayment(next);
     setPaymentError(null);
-    if (nextAnswer === "account" || nextAnswer === "cash") {
-      const proposal = proposedPayment(values, accountsFor(nextAnswer, paper, accounts));
-      const allowed = accountsFor(nextAnswer, paper, accounts);
-      if (!allowed.some((account) => account.id === accountId)) setAccountId(proposal.accountId);
-      if (!paidOn) setPaidOn(proposal.paidOn);
-      if (!amount) setAmount(proposal.amount);
-    }
+    // Nothing else to say about it: the question closes into its line.
+    if (!typed && open === "payment" && !paidAlreadyBy(paper, warnings) && (next.answer === "unpaid" || next.answer === "own")) closePayment();
   };
+  const closePayment = () => { setOpen(null); setPaymentError(null); focusAfter.current = "[data-detail='payment'] button"; };
 
   /** Paid in cash and there is no cash box yet: this makes it. */
   const openCash = async () => {
@@ -481,7 +489,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     setBusy(null);
     if (!id) { setPaymentError(messages[locale].moneySettings.saveError); return; }
     const proposal = proposedPayment(values, []);
-    setAnswer("cash"); setAccountId(id); setPaidOn(proposal.paidOn); setAmount(proposal.amount);
+    setPayment({ answer: "cash", accountId: id, paidOn: proposal.paidOn, amount: proposal.amount });
     toast.show({ message: messages[locale].moneySettings.accountAdded });
     onHeadingsChanged();
   };
@@ -500,13 +508,13 @@ export function CaptureFlow(props: CaptureFlowProps) {
     return text;
   };
   const warningText = (field: FieldKey): string | undefined => warningTextFor(field, warnings, capture.warnings);
-  const notes = paperWarningTexts(importantNotes(warnings.filter((warning) => warning.code !== "paper_other" && (foreignTotal === null || warning.code !== "paper_not_pounds"))), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
+  const notesFrom = (list: readonly ReaderWarning[]) => paperWarningTexts(importantNotes(list.filter((warning) => warning.code !== "paper_other" && (foreignTotal === null || warning.code !== "paper_not_pounds"))), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
+  const notes = notesFrom(warnings);
   // The lines the reader found, as a clue for the category: "2 × A4 paper, 1 × Toner".
   const linesText = readLines.slice(0, 4).map((line) => `${line.quantity && line.quantity !== 1 ? `${line.quantity} × ` : ""}${line.description ?? ""}`.trim()).filter(Boolean).join(", ");
 
   const asksCurrency = foreignTotal !== null && values.currencyReference.trim() === "";
   const questions: FieldKey[] = [...(asksCurrency ? ["currencyReference" as const] : []), ...questionsFor(values, warnings)];
-  const paymentAccounts = accountsFor(answer, paper, accounts);
   const canOpenCash = accountsFor("cash", "receipt", accounts).length === 0 && (hasOpenYear || !hasAnyYear);
   const canPayFromAccount = accounts.some((account) => account.isActive) && hasOpenYear;
 
@@ -536,9 +544,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
       return saveCoding(headingId);
     }
     if (step === "payment") {
-      const payment = paymentFrom(answer, accountId, paidOn, amount);
-      if (payment === "choose") return capture.errors.choose;
-      if (payment === "invalid") return copy.paymentInvalid;
+      const checked = paymentFrom(answer, accountId, paidOn, amount);
+      if (checked === "choose") return capture.errors.choose;
+      if (checked === "invalid") return copy.paymentInvalid;
       return null;
     }
     const value = options.skip ? "" : drafts[step] ?? values[step];
@@ -594,8 +602,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
       return;
     }
     if (!split && !headingId) { setCodingError(capture.errors.category); setOpen("category"); focusAfter.current = "[data-block='category'] h2"; return; }
-    const payment = paymentFrom(answer === "" ? "unpaid" : answer, accountId, paidOn, amount);
-    if (payment === "choose" || payment === "invalid") { setPaymentError(copy.paymentInvalid); setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; return; }
+    const howPaid = paymentFrom(answer === "" ? "unpaid" : answer, accountId, paidOn, amount);
+    if (howPaid === "choose" || howPaid === "invalid") { setPaymentError(copy.paymentInvalid); paymentBefore.current = payment; setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; return; }
     // What the owner approves is the record: the details an approval needs are marked checked, with anything typed and not saved.
     const fields: Partial<Record<FieldKey, string>> = { ...drafts, supplier: current("supplier"), invoiceDate: current("invoiceDate"), total: current("total"), currencyReference: current("currencyReference") || "GBP", ...(foreignTotal === null ? {} : { subtotal: current("subtotal"), taxAmount: current("taxAmount") }) };
     for (const [field, value] of Object.entries(fields) as [FieldKey, string][]) {
@@ -608,45 +616,73 @@ export function CaptureFlow(props: CaptureFlowProps) {
     try {
       await writes.current;
       const result = await approvePaper(
-        { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment, askBankLine },
+        { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment: howPaid, askBankLine },
         (saved) => applySaved(saved, Object.keys(fields) as FieldKey[]),
       );
       if ("code" in result) { if (result.code !== NOT_SAID) failApproval(result.code); return; }
       setInvoice(result.invoice);
       onApproved(result.invoice);
-      left = await finish("approved", result.gstNotClaimed, result.invoice);
+      left = await finish("approved", result.invoice, result.gstNotClaimed);
     } finally { if (!left) setBusy(null); }
   };
 
+  const pendingNow = () => fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }).then(async (response) => (response.ok ? await response.json() as PendingInvoices : null)).catch(() => null);
+  /** Opens another one waiting, in its place among them. */
+  const openNext = (next: PendingInvoices["invoices"][number], place: Omit<Run, "at">) => {
+    storage.set("session", runKey, JSON.stringify({ at: next.id, ...place }));
+    router.replace(`${hrefFor(`/business/${businessId}/invoices/${next.id}`)}${next.unread ? "&mode=manual" : ""}`);
+  };
+  /** As it was before the tap: approved again with no answer, what was paid would go in as not paid. */
+  const keepPaymentAnswer = () => { if (answer !== "") storage.set("session", paymentKey, JSON.stringify(payment)); };
+
   /** The end of this paper: its answers kept in the browser go, and the next one waiting opens; with none left, it says so. True when it opens another. */
-  const finish = async (how: "approved" | "discarded", gstNotClaimed = false, approved?: Invoice): Promise<boolean> => {
+  const finish = async (how: "approved" | "discarded", saved: Invoice, gstNotClaimed = false): Promise<boolean> => {
     const supplier = current("supplier");
-    const offerUndo = (message: string) => approvedToast(message, approved ? [approvedPaper(approved, supplier)] : [], () => {
-      // As it was before the tap: approved again with no answer, what was paid would go in as not paid.
-      if (answer !== "") storage.set("session", paymentKey, JSON.stringify({ answer, accountId, paidOn, amount }));
-      onUndone(invoiceId);
-    });
-    for (const key of [paymentKey, stepsKey, draftKey]) storage.set("session", key, null);
+    const say = (message: string) => {
+      if (how === "approved") approvedToast(message, [approvedPaper(saved, supplier)], () => { keepPaymentAnswer(); onUndone(invoiceId); });
+      else toast.show({ message, action: { label: capture.pending.undo, run: () => void undoDiscard(saved.updatedAt) } });
+    };
+    const said = how === "approved" ? fillText(capture.pending.approvedToast, { supplier }) : capture.pending.discardedToast;
+    for (const key of [paymentKey, stepsKey, draftKey, typedKey]) storage.set("session", key, null);
     pendingChanged();
-    const waiting = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }).then(async (response) => (response.ok ? await response.json() as PendingInvoices : null)).catch(() => null);
+    const waiting = await pendingNow();
     const others = waiting?.invoices.filter((other) => other.id !== invoiceId) ?? [];
-    if (others.length > 0) {
+    const skipped = run?.skipped ?? [];
+    const next = others.find((other) => !skipped.includes(other.id));
+    if (next) {
       const done = (run?.done ?? 0) + 1;
-      storage.set("session", runKey, JSON.stringify({ at: others[0].id, done, total: done + others.length }));
-      const said = how === "approved" ? fillText(capture.pending.approvedToast, { supplier }) : capture.pending.discardedToast;
-      offerUndo(gstNotClaimed ? `${said}. ${capture.simple.gstNotClaimed}` : said);
-      router.replace(`${hrefFor(`/business/${businessId}/invoices/${others[0].id}`)}${others[0].unread ? "&mode=manual" : ""}`);
+      say(gstNotClaimed ? `${said}. ${capture.simple.gstNotClaimed}` : said);
+      openNext(next, { done, total: done + others.length, skipped });
       return true;
     }
     storage.set("session", runKey, null);
-    if (approved) offerUndo(fillText(capture.pending.approvedToast, { supplier }));
+    say(said);
     setEnding(how);
     setGstNote(gstNotClaimed);
     setAllClear(waiting !== null);
+    setLaterLeft(others.length);
     setElsewhere(await fetch(`/api/businesses/${businessId}/pending-count`, { cache: "no-store" }).then(async (response) => (response.ok ? (await response.json() as { total?: number }).total ?? 0 : 0)).catch(() => 0));
     focusAfter.current = "heading";
     setView("done");
     return false;
+  };
+
+  /** «Later»: neither approved nor discarded. What was written is saved, and the next one not left for later opens. */
+  const skip = async () => {
+    setBusy("later"); setFlowError(null);
+    const typed = Object.entries(drafts) as [FieldKey, string][];
+    const valid = typed.filter(([field, value]) => value.trim() !== "" && problemWith(field, value) === null);
+    const wrong = typed.filter(([field, value]) => value.trim() !== "" && problemWith(field, value) !== null);
+    const refused = valid.length > 0 && await saveFields(Object.fromEntries(valid) as Partial<Record<FieldKey, string>>) !== null;
+    await writes.current;
+    const kept = refused ? typed : wrong;
+    storage.set("session", typedKey, kept.length > 0 ? JSON.stringify(Object.fromEntries(kept)) : null);
+    const waiting = await pendingNow();
+    const skipped = [...(run?.skipped ?? []), invoiceId];
+    const next = waiting?.invoices.find((other) => !skipped.includes(other.id));
+    if (next) { openNext(next, { done: run?.done ?? 0, total: (run?.done ?? 0) + waiting!.invoices.length, skipped }); return; }
+    storage.set("session", runKey, null);
+    router.push(reviewListHref);
   };
 
   const failApproval = (code: string) => {
@@ -655,18 +691,31 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const coding = codingMessageFor(code, copy) ?? gstMessageFor(code, gstCopy);
     const paymentMessage = paymentMessageFor(code, copy);
     // The server knows the paper is not in pounds and this screen did not when it opened: the currency is asked now.
-    if (code === "CURRENCY_NOT_CHOSEN") { setFlowError(failureText(code)); setOpen("currencyReference"); setDrafts((all) => ({ ...all, currencyReference: "" })); focusAfter.current = "[data-detail='currencyReference'] input"; } else if (coding) { setCodingError(coding); focusAfter.current = "[data-block='category'] h2"; } else if (paymentMessage) { setPaymentError(paymentMessage); setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; } else setFlowError(failureText(code));
+    if (code === "CURRENCY_NOT_CHOSEN") { setFlowError(failureText(code)); setOpen("currencyReference"); setDrafts((all) => ({ ...all, currencyReference: "" })); focusAfter.current = "[data-detail='currencyReference'] input"; } else if (coding) { setCodingError(coding); focusAfter.current = "[data-block='category'] h2"; } else if (paymentMessage) { setPaymentError(paymentMessage); paymentBefore.current = payment; setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; } else setFlowError(failureText(code));
   };
 
+  /** Thrown away with one tap, and brought back with another. */
   const discard = async () => {
-    if (!await confirm({ title: capture.simple.discardTitle, body: capture.simple.discardBody, confirmLabel: capture.simple.discard, cancelLabel: capture.common.cancel, tone: "danger" })) return;
     setBusy("discard"); setFlowError(null);
     try {
       const response = await fetch(`/api/invoices/${invoiceId}/discard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!response.ok) { setFlowError(failureText((await response.json() as { error?: { code?: string } }).error?.code ?? "")); setBusy(null); return; }
+      const thrownAway = await response.json() as Invoice;
       onDiscarded();
-      if (!await finish("discarded")) setBusy(null);
+      if (!await finish("discarded", thrownAway)) setBusy(null);
     } catch { setFlowError(copy.networkError); setBusy(null); }
+  };
+  const undoDiscard = async (seenAt: string | null) => {
+    const response = await fetch(`/api/invoices/${invoiceId}/correct`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seen: seenAt }) }).catch(() => null);
+    if (!response?.ok) {
+      toast.show({ message: capture.pending.undoFailed, tone: "info", action: { label: capture.pending.seeInvoice, run: () => router.push(`/business/${businessId}/invoices/${invoiceId}?locale=${locale}&view=form`) } });
+      return;
+    }
+    keepPaymentAnswer();
+    pendingChanged();
+    router.refresh();
+    onUndone(invoiceId);
+    toast.show({ message: fillText(capture.pending.undone, { supplier: current("supplier") || capture.pending.unknown }) });
   };
 
   /** The new photo takes this one's place, and is followed where the papers are uploaded. */
@@ -706,44 +755,12 @@ export function CaptureFlow(props: CaptureFlowProps) {
     />
   );
 
-  const paymentOptions = paper === "receipt"
-    ? [
-      { value: "account", label: capture.paid.receiptCard, disabled: !canPayFromAccount || accountsFor("account", paper, accounts).length === 0, description: accountsFor("account", paper, accounts).length === 0 ? capture.paid.noAccounts : undefined },
-      { value: "cash", label: capture.paid.receiptCash, disabled: busy === "cash" || (!canOpenCash && (!hasOpenYear || accountsFor("cash", paper, accounts).length === 0)), description: !canOpenCash && accountsFor("cash", paper, accounts).length === 0 ? capture.paid.noCash : undefined },
-      { value: "own", label: capture.paid.receiptOwn },
-    ]
-    : [
-      { value: "account", label: copy.paidFromAccount, disabled: !canPayFromAccount, description: !canPayFromAccount ? capture.paid.noAccounts : undefined },
-      { value: "unpaid", label: copy.notPaidYet },
-      { value: "own", label: copy.paidPrivately },
-    ];
-  const proposedLine = paidOn && amount ? fillText(capture.paid.proposed, { date: ISO_DAY.test(paidOn) ? formatDate(paidOn, locale) : paidOn, amount: penceOf(amount) !== null ? formatMoney(penceOf(amount)!) : amount }) : null;
-  const paidDetails = (
-    <div className={styles.sub}>
-      <ChoiceCards
-        name="capture-account" legend={answer === "cash" ? capture.paid.cashQuestion : capture.paid.accountQuestion} value={accountId}
-        options={paymentAccounts.map((account) => ({ value: account.id, label: account.name, description: copy.accountKinds[account.kind] }))} onChange={setAccountId}
-      />
-      {proposedLine ? <p className={styles.line}><strong>{proposedLine}</strong></p> : null}
-      <details className={styles.otherCases} open={!proposedLine}>
-        <summary>{proposedLine ? capture.paid.changeProposal : capture.paid.dateLabel}</summary>
-        <div className={`${styles.otherCasesBody} ${styles.controlStack}`}>
-          {proposedLine ? <p className={styles.muted}>{capture.paid.proposedHint}</p> : null}
-          <Field label={capture.paid.dateLabel}>
-            {(control) => <DateQuick {...control} value={paidOn} onChange={(value) => { paymentTyped.current.paidOn = value !== ""; setPaidOn(value); }} shortcuts={[{ label: capture.dates.sameAsInvoice, value: ISO_DAY.test(values.invoiceDate) ? values.invoiceDate : "" }, { label: capture.dates.today, value: new Date().toISOString().slice(0, 10) }]} />}
-          </Field>
-          <Field label={capture.paid.amountLabel} hint={currency !== "GBP" ? copy.amountForeignHint : undefined}>
-            {(control) => <AmountInput id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]} value={amount} onValueChange={(value) => { paymentTyped.current.amount = value !== ""; setAmount(value); }} />}
-          </Field>
-        </div>
-      </details>
-    </div>
-  );
   const paymentControl = (labelledBy?: string) => (
     <div className={styles.controlStack}>
-      <ChoiceCards
-        name="capture-payment" legend={labelledBy ? undefined : words("payment").question} labelledBy={labelledBy} value={answer} options={paymentOptions}
-        onChange={chooseAnswer} error={paymentError} after={{ account: paidDetails, cash: paidDetails }}
+      <PaymentQuestion
+        name="capture-payment" legend={labelledBy ? undefined : words("payment").question} labelledBy={labelledBy} value={payment} onChange={changePayment} accounts={accounts} canPayFromAccount={canPayFromAccount}
+        offerUnpaid={paper !== "receipt"} proposal={paperPayment} paperDay={ISO_DAY.test(values.invoiceDate) ? values.invoiceDate : ""} foreign={currency !== "GBP"} error={paymentError} disabled={busy === "cash"}
+        onOpenCash={canOpenCash ? () => void openCash() : undefined}
       />
       {canPayFromAccount && (paper !== "receipt" || accountsFor("account", paper, accounts).length > 0) ? null : hasOpenYear || !hasAnyYear
         ? <div><AddAccountButton businessId={businessId} hasYear={hasAnyYear} variant="secondary" label={capture.paid.addAccount} onDone={onHeadingsChanged} /></div>
@@ -770,22 +787,35 @@ export function CaptureFlow(props: CaptureFlowProps) {
     : <DocumentViewer src={paperUrl} openHref={paperUrl} mimeType={payload.document.originalMimeType} label={paperLabel} />;
 
   const listHref = hrefFor(`/business/${businessId}/invoices`);
+  /** Beside the title: its place among the ones waiting, and the way to leave this one for later. */
+  const headerExtras = {
+    status: run ? fillText(capture.review.place, { n: run.done + (run.skipped?.length ?? 0) + 1, total: run.total }) : undefined,
+    actions: <Button variant="quiet" busy={busy === "later"} disabled={busy !== null} onClick={() => void skip()}>{capture.pending.later}</Button>,
+  };
+  const reviewListHref = `/business/${businessId}/invoices?locale=${locale}&status=needs_review`;
   const title = kind === "credit_note" ? capture.review.titleOther : paper === "receipt" ? capture.review.titleReceipt : capture.review.titleInvoice;
   const live = <p className="sr-only" role="status" aria-live="polite">{announce}</p>;
   const offlineNotice = offline ? <Notice tone="warning">{capture.errors.offline}</Notice> : null;
 
   // ---- Screens.
   if (view === "done") {
+    const owed = ending === "approved" && invoice.paymentStatus === "unpaid" && kind !== "credit_note" && paper !== "receipt";
+    const left = laterLeft > 0 ? fillText(laterLeft === 1 ? capture.pending.laterLeftOne : capture.pending.laterLeft, { n: laterLeft })
+      : elsewhere > 0 ? `${capture.pending.allClearBody}. ${fillText(elsewhere === 1 ? capture.pending.elsewhereOne : capture.pending.elsewhere, { n: elsewhere })}` : allClear ? capture.pending.allClearBody : null;
+    const itself = ending === "approved" ? (owed ? capture.check.approvedUnpaid : capture.check.approvedBody) : left ? null : capture.pending.discardedBody;
+    const goOn = laterLeft > 0 ? reviewListHref : elsewhere > 0 ? hrefFor(`/business/${businessId}/inbox`) : null;
     return (
       <div className={styles.flow}>
         <div className={styles.done} data-testid="capture-done">
           <svg className={styles.doneIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
           <h1 className={styles.doneTitle} ref={viewHeading} tabIndex={-1}>{ending === "approved" ? capture.check.approvedTitle : capture.pending.discardedTitle}</h1>
-          <p className={styles.line}>{elsewhere > 0 ? `${capture.pending.allClearBody}. ${fillText(elsewhere === 1 ? capture.pending.elsewhereOne : capture.pending.elsewhere, { n: elsewhere })}.` : allClear ? `${capture.pending.allClear}. ${capture.pending.allClearBody}.` : ending === "approved" ? capture.check.approvedBody : capture.pending.discardedBody}</p>
+          <p className={styles.line}>{[itself, left].filter(Boolean).join(". ")}.</p>
           {gstNote ? <p className={styles.line}>{capture.simple.gstNotClaimed}.</p> : null}
           <div className={styles.doneActions}>
-            {elsewhere > 0 ? <ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/inbox`)}>{capture.pending.seeElsewhere}</ButtonLink> : null}
-            <ButtonLink variant={elsewhere > 0 ? "secondary" : "primary"} href={hrefFor(`/business/${businessId}/upload`)}>{capture.check.uploadAnother}</ButtonLink>
+            {goOn ? <ButtonLink variant="primary" href={goOn}>{capture.pending.seeElsewhere}</ButtonLink> : null}
+            <ButtonLink variant={goOn ? "secondary" : "primary"} href={hrefFor(`/business/${businessId}/upload`)}>{capture.check.uploadAnother}</ButtonLink>
+          </div>
+          <div className={styles.doneLinks}>
             <ButtonLink variant="quiet" href={listHref}>{capture.check.seeList}</ButtonLink>
             {ending === "approved" ? <Button variant="quiet" onClick={onOpenForm}>{capture.check.seeDetails}</Button> : null}
           </div>
@@ -794,8 +824,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
     );
   }
 
-  /** The paper, folded: a small picture of it says what is inside. */
-  const seePaper = (compare: boolean): ReactNode => (
+  /** The paper: on a phone it opens over the page; on a wide window, folded, with a small picture of it that says what is inside. */
+  const seePaper = (compare: boolean): ReactNode => !wide ? <SeePaper src={paperUrl} mimeType={payload.document.originalMimeType} label={paperLabel} compare={compare} /> : (
     <details className={styles.paper}>
       <summary className={styles.paperSummary}>
         {payload.document.originalMimeType === "image/jpeg" || payload.document.originalMimeType === "image/png" ? <img className={styles.paperThumb} src={paperUrl} alt="" loading="lazy" /> : null}
@@ -869,9 +899,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
   if (view === "manual" && steps.length > 0 && stepIndex < steps.length) return stepScreen(steps[stepIndex], stepIndex + 1, steps.length);
 
   if (!isInvoice) return (
-    <div className={`${styles.flow} ${styles.review} ${styles.task}`}>
+    <div className={`lh-page ${styles.flow} ${styles.review} ${styles.task}`} data-wide>
       {live}
-      <div className={styles.reviewHead}><PageHeader title={capture.review.titleOther} description={run ? fillText(capture.review.place, { n: run.done + 1, total: run.total }) : undefined} back={{ href: listHref, label: copy.backToList }} /></div>
+      <div className={styles.reviewHead}><PageHeader title={capture.review.titleOther} {...headerExtras} back={{ href: listHref, label: copy.backToList }} /></div>
       <div className={styles.reviewPaper}>
         {wide ? <section className={styles.paperOpen} aria-label={capture.review.documentTitle}>{viewer}</section> : seePaper(false)}
       </div>
@@ -989,6 +1019,11 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const toChoose = EXTRA_FIELDS.filter((field) => optionsFor(field, choices)).length;
   const reasons = noteReasons(importantNotes(warnings)).filter((reason) => reason !== "other");
   const repeats = notes.length > 0 ? payload.repeats : null;
+  // Said by the other one's own line, once it is here.
+  const shown = repeats ? other : null;
+  const otherNotes = shown ? notesFrom(warnings.filter((warning) => warning.code !== "paper_possible_duplicate")) : notes;
+  const same = shown ? sameIn(shown.invoice, payload.invoice) : null;
+  const noteTitle = reasons[0] === "duplicate" && same?.number ? capture.pending.sameNumber : reasons[0] === "duplicate" && same?.total && same.date ? capture.pending.sameTotalDate : reasons[0] ? capture.pending.reasons[reasons[0]] : undefined;
   const askPhoto = blurred && questions.length >= 2 && !repeats;
   const agreed = readersAgreed(invoice as unknown as Parameters<typeof readersAgreed>[0]) && questions.length === 0 && choices.length === 0;
   // Not known when the page opened: it is asked at once, and the reader's own choice, if it comes, is only marked in it.
@@ -1001,8 +1036,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
         <Notice tone="info" action={<Button variant="secondary" onClick={onOpenForm}>{capture.review.fullForm}</Button>}>{capture.bought.splitHint}</Notice>
       ) : (
         <>
-          {categoryAsked || linesText ? <p className={styles.muted} role="status">{categoryAsked && chosen ? <>{capture.simple.chosenByReader} <strong data-testid="chosen-category">{chosen.displayName}</strong></> : choosing ? capture.simple.choosing : linesText || capture.bought.none}</p> : null}
-          {categoryControl("capture-bought-title", categoryAsked && open !== "category")}
+          {chosen && open === "category" ? <p className={styles.line}>{fillText(capture.simple.categoryNow, { name: chosen.displayName })}</p> : null}
+          {(categoryAsked && open !== "category") || linesText ? <p className={styles.muted} role="status">{categoryAsked && chosen && open !== "category" ? <>{capture.simple.chosenByReader} <strong data-testid="chosen-category">{chosen.displayName}</strong></> : choosing ? capture.simple.choosing : linesText || capture.bought.none}</p> : null}
+          {categoryControl("capture-bought-title", open === "category" ? Boolean(chosen) : categoryAsked)}
           {chosen && open === "category" ? <div><Button variant="quiet" onClick={() => { setOpen(null); setAdding(false); focusAfter.current = "[data-detail='category'] button"; }}>{capture.common.cancel}</Button></div> : null}
         </>
       )}
@@ -1015,14 +1051,21 @@ export function CaptureFlow(props: CaptureFlowProps) {
       <h2 className={styles.blockTitle} id="capture-paid-title" tabIndex={-1}>{words("payment").question}</h2>
       {paidAlready && answer === "" ? <p className={styles.muted}>{capture.simple.paymentSkip}</p> : null}
       {paymentControl("capture-paid-title")}
+      {paidAlready ? null : <div><Button variant="quiet" onClick={() => { setPayment(paymentBefore.current); closePayment(); }}>{capture.common.cancel}</Button></div>}
     </section>
-  ) : row("payment", label("payment"), paymentOptions.find((option) => option.value === answer)?.label ?? copy.notPaidYet, () => { setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; });
+  ) : row("payment", label("payment"), answer === "own" ? capture.paid.receiptOwn : accounts.find((account) => account.id === accountId)?.name ?? copy.notPaidYet, () => {
+    paymentBefore.current = payment;
+    // Marked in the question as its line says it.
+    if (answer === "" && paper !== "receipt") setPayment({ ...payment, answer: "unpaid" });
+    setOpen("payment");
+    focusAfter.current = "[data-block='payment'] h2";
+  });
   const approveButton = <Button key="approve" variant={repeats || askPhoto ? "secondary" : "primary"} fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{repeats ? capture.pending.isAnother : capture.check.approve}</Button>;
   const discardButton = <Button key="discard" variant={repeats ? "primary" : "secondary"} fullWidth busy={busy === "discard"} busyLabel={capture.common.saving} disabled={(!seen && Boolean(repeats)) || (busy !== null && busy !== "discard")} onClick={() => void discard()}>{capture.simple.discard}</Button>;
   return (
-    <div className={`${styles.flow} ${styles.review} ${styles.task}`}>
+    <div className={`lh-page ${styles.flow} ${styles.review} ${styles.task}`} data-wide>
       {live}
-      <div className={styles.reviewHead}><PageHeader title={title} description={run ? fillText(capture.review.place, { n: run.done + 1, total: run.total }) : undefined} back={{ href: listHref, label: copy.backToList }} /></div>
+      <div className={styles.reviewHead}><PageHeader title={title} {...headerExtras} back={{ href: listHref, label: copy.backToList }} /></div>
       <div className={styles.reviewPaper}>
         {wide ? <section className={styles.paperOpen} aria-label={capture.review.documentTitle}>{viewer}</section> : seePaper(compare)}
       </div>
@@ -1037,11 +1080,12 @@ export function CaptureFlow(props: CaptureFlowProps) {
           </Notice>
         ) : null}
         {notes.length > 0 ? (
-          <Notice tone="warning" title={reasons[0] ? capture.pending.reasons[reasons[0]] : undefined} action={repeats ? <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${repeats}`)}>{capture.pending.seeOther}</ButtonLink> : undefined}>
-            <details className={styles.why}>
-              <summary>{notes.length > 1 ? fillText(capture.pending.moreNotes, { n: notes.length - 1 }) : capture.pending.why}</summary>
-              {notes.map((note) => <p className={styles.line} key={note}>{note}.</p>)}
-            </details>
+          <Notice tone="warning" title={noteTitle} action={shown ? <ButtonLink href={`${shown.documentDownloadUrl}${shown.documentDownloadUrl.includes("?") ? "&" : "?"}inline=1`} external>{capture.pending.seeItsPaper}</ButtonLink> : repeats ? <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${repeats}`)}>{capture.pending.seeOther}</ButtonLink> : undefined}>
+            {shown ? <p className={styles.line}><OtherInvoice other={shown} mine={payload.invoice} locale={locale} href={`/business/${businessId}/invoices/${shown.invoice.id}?locale=${locale}`} /></p> : null}
+            {otherNotes.length > 0 ? <details className={styles.why}>
+              <summary>{otherNotes.length > 1 ? fillText(capture.pending.moreNotes, { n: otherNotes.length - 1 }) : capture.pending.why}</summary>
+              {otherNotes.map((note) => <p className={styles.line} key={note}>{note}.</p>)}
+            </details> : null}
           </Notice>
         ) : agreed ? (
           <p className={styles.agreed} data-testid="readers-agreed">

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import { Badge, ButtonLink, DataTable, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useToast } from "@/ui/primitives";
+import { dueText } from "@/ui/due-text";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../../../calendar/compact.module.css";
@@ -15,11 +16,12 @@ import { dateText, fill, invoiceNumber, poundsText, todayIso } from "../../money
 import { callApi, errorText, type InvoiceView } from "../../sales-api";
 import styles from "../../sales.module.css";
 import { InvoiceActions } from "./InvoiceActions";
+import { SharePdf } from "./SharePdf";
 
 type Failure = { notFound: boolean; message: string };
 
 export function InvoiceDetailClient({ businessId, invoiceId, access }: { businessId: string; invoiceId: string; access: ViewerAccess }) {
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale, searchParams } = useUrlLocale();
   const copy = messages[locale].sales;
   const text = copy.detail;
   const api = `/api/businesses/${businessId}/sales/invoices`;
@@ -32,7 +34,11 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
   // Counts the actions that worked: it remounts the action list, so every disclosure is closed again after one.
   const [actionsVersion, setActionsVersion] = useState(0);
   const canEdit = access.canEdit && !forbidden;
-  const salesHref = hrefFor(`/business/${businessId}/sales`);
+  // Back to the list as it was left (tab, search), without the mark of a new invoice.
+  const listParams = new URLSearchParams(searchParams.toString());
+  listParams.delete("new");
+  const salesHref = withLocale(`/business/${businessId}/sales`, listParams, locale);
+  const plainHref = (path: string) => withLocale(`/business/${businessId}/${path}`, "", locale);
 
   const load = async () => {
     const result = await callApi<InvoiceView>(`${api}/${encodeURIComponent(invoiceId)}`);
@@ -65,7 +71,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
 
   if (!invoice) {
     return (
-      <div className={compact.page} ref={rootRef}>
+      <div className="lh-page" ref={rootRef}>
         {failure?.notFound ? (
           <>
             <PageHeader title={copy.title} back={back} />
@@ -90,38 +96,62 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
   const number = invoiceNumber(invoice);
   const credit = invoice.kind === "credit_note";
   const sign = credit ? -1 : 1;
-  const state = statusOf(invoice, copy, todayIso());
+  const today = todayIso();
+  const state = statusOf(invoice, copy, today);
+  const owed = invoice.outstandingPence > 0;
+  const due = invoice.dueDate ? dueText(invoice.dueDate, today, locale) : null;
+  const pdfUrl = `${api}/${invoice.id}/pdf`;
 
   return (
-    <div className={compact.page} ref={rootRef}>
+    <div className="lh-page" ref={rootRef}>
       <PageHeader
         title={fill(credit ? copy.common.creditNoteNumber : copy.common.invoiceNumber, { number })}
         back={back}
-        actions={(
-          <>
-            <Badge tone={state.tone}>{state.label}</Badge>
-            <ButtonLink variant="secondary" href={`${api}/${invoice.id}/pdf`} target="_blank" rel="noopener">{text.openPdf}<span className="sr-only"> ({copy.common.opensNewTab})</span></ButtonLink>
-          </>
-        )}
+        status={!owed || state.label === copy.status.part_paid ? <Badge tone={state.tone}>{state.label}</Badge> : undefined}
+        actions={owed ? undefined : <ButtonLink variant="secondary" href={pdfUrl} target="_blank" rel="noopener">{text.openPdf}<span className="sr-only"> ({copy.common.opensNewTab})</span></ButtonLink>}
       />
       {!canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
+      {canEdit && owed && actionsVersion === 0 && searchParams.get("new") === "1" && <Notice tone="success">{fill(text.ready, { number, customer: invoice.customerName })}</Notice>}
+
+      {owed && (
+        <section className={`lh-card ${styles.card}`} aria-labelledby="detail-owed-title">
+          <div>
+            <h2 className={styles.owedNow} id="detail-owed-title">{fill(text.owedNow, { amount: poundsText(invoice.outstandingPence) })}</h2>
+            <p className={compact.muted}><span className={due?.late ? "lh-late" : undefined}>{due ? due.text : text.noDueDate}</span></p>
+          </div>
+          <SharePdf url={pdfUrl} number={number} shareLabel={text.sharePdf} openLabel={text.openPdf} opensNewTab={copy.common.opensNewTab} />
+          {canEdit && (
+            <details className="lh-disclosure" open={due?.late ?? false}>
+              <summary>{fill(text.paidQuestion, { customer: invoice.customerName })}</summary>
+              <div className={styles.paidHow}>
+                <p><strong>{text.paidBankLead}</strong> {text.paidBank}</p>
+                <div className="lh-actions">
+                  <ButtonLink href={plainHref("movements/import")}>{text.importStatement}</ButtonLink>
+                  <ButtonLink variant="quiet" href={plainHref("movements/review")}>{text.toReview}</ButtonLink>
+                </div>
+                <p><strong>{text.paidCashLead}</strong> {text.paidCash}</p>
+              </div>
+            </details>
+          )}
+        </section>
+      )}
 
       <section className={`lh-card ${styles.card}`} aria-labelledby="detail-title">
         <h2 className="sr-only" id="detail-title">{text.detailsTitle}</h2>
         {credit && invoice.creditForId && original && (
           <p className={styles.intro}>
             {fill(text.creditFor, { number: invoiceNumber(original) })}{" "}
-            <Link href={hrefFor(`/business/${businessId}/sales/invoices/${original.id}`)}>{copy.common.view}<span className="sr-only"> {invoiceNumber(original)}</span></Link>
+            <Link href={withLocale(`/business/${businessId}/sales/invoices/${original.id}`, listParams, locale)}>{copy.common.view}<span className="sr-only"> {invoiceNumber(original)}</span></Link>
           </p>
         )}
         <dl className={styles.detailGrid}>
           <div><dt>{text.customer}</dt><dd>{invoice.customerName}</dd></div>
           <div><dt>{text.issueDate}</dt><dd>{dateText(invoice.issueDate, locale)}</dd></div>
-          {!credit && <div><dt>{text.dueDate}</dt><dd>{invoice.dueDate ? dateText(invoice.dueDate, locale) : copy.common.none}</dd></div>}
+          {!credit && <div><dt>{text.dueDate}</dt><dd>{invoice.dueDate ? dateText(invoice.dueDate, locale) : text.noDueDate}</dd></div>}
           {invoice.reference && <div><dt>{text.reference}</dt><dd>{invoice.reference}</dd></div>}
           {invoice.notes && <div><dt>{text.notes}</dt><dd>{invoice.notes}</dd></div>}
         </dl>
-        <div className={`${compact.table} ${compact.plain}`}>
+        <div className={`${compact.table} ${compact.plain} ${styles.invoiceLines}`}>
           <DataTable
             caption={text.linesCaption}
             captionHidden
@@ -131,8 +161,8 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
             columns={[
               { key: "description", header: text.columns.description, primary: true, cell: (line) => line.description },
               { key: "net", header: text.columns.net, align: "end", cell: (line) => poundsText(sign * line.netPence) },
-              { key: "gst", header: text.columns.gst, align: "end", cell: (line) => poundsText(sign * line.gstPence) },
-              { key: "total", header: text.columns.total, align: "end", cell: (line) => poundsText(sign * (line.netPence + line.gstPence)) },
+              { key: "gst", header: text.columns.gst, align: "end", hideOnPhone: true, cell: (line) => poundsText(sign * line.gstPence) },
+              { key: "total", header: text.columns.total, align: "end", hideOnPhone: true, cell: (line) => poundsText(sign * (line.netPence + line.gstPence)) },
             ]}
           />
         </div>
@@ -142,18 +172,12 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
           <div className={styles.totalsStrong}><dt>{text.total}</dt><dd>{poundsText(sign * invoice.grossPence)}</dd></div>
           {!credit && invoice.status === "issued" && (
             <>
-              <div><dt>{text.takenOff}</dt><dd>{poundsText(invoice.creditedPence)}</dd></div>
-              <div><dt>{text.paid}</dt><dd>{poundsText(invoice.paidPence)}</dd></div>
-              <div className={styles.totalsStrong}><dt>{text.owed}</dt><dd>{poundsText(invoice.outstandingPence)}</dd></div>
+              {invoice.creditedPence !== 0 && <div><dt>{text.takenOff}</dt><dd>{poundsText(invoice.creditedPence)}</dd></div>}
+              {invoice.paidPence !== 0 && <div><dt>{text.paid}</dt><dd>{poundsText(invoice.paidPence)}</dd></div>}
+              {owed && invoice.outstandingPence !== invoice.grossPence && <div className={styles.totalsStrong}><dt>{text.owed}</dt><dd>{poundsText(invoice.outstandingPence)}</dd></div>}
             </>
           )}
         </dl>
-        {!credit && invoice.status === "issued" && (
-          <p className={styles.hintLine}>
-            {text.howPaid}{" "}
-            <Link href={withLocale(`/business/${businessId}/bank`, "", locale)}>{text.howPaidLink}</Link>
-          </p>
-        )}
         {invoice.writtenOffOn && (
           <Notice tone="warning">
             {fill(text.writtenOffNote, { date: dateText(invoice.writtenOffOn, locale), net: poundsText(invoice.badDebtNetPence), gst: poundsText(invoice.reliefAcceptedOn ? 0 : invoice.badDebtGstPence) })}
@@ -162,9 +186,9 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
         )}
       </section>
 
-      {canEdit && (
+      {canEdit && invoice.status !== "void" && (
         <section className={`lh-card ${styles.card}`} aria-labelledby="detail-actions-title">
-          <h2 className={compact.title} id="detail-actions-title">{text.actionsTitle}</h2>
+          <h2 className={compact.title} id="detail-actions-title">{credit ? text.actionsTitleNote : text.actionsTitle}</h2>
           <InvoiceActions key={actionsVersion} copy={copy} locale={locale} businessId={businessId} invoice={invoice} onForbidden={() => setForbidden(true)} onDone={done} />
         </section>
       )}

@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 
+import { withLocale } from "@/i18n/locale";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { CashCount } from "@/modules/bank/cash";
 import { formatMoney } from "@/ui/format";
-import { AmountInput, Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
+import { AmountInput, Button, ButtonLink, Field, Notice, Select, TextInput } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import { Disclosure } from "./bank-ui";
@@ -50,13 +51,18 @@ export function CashSection({ ctx, cashAccounts }: { ctx: Ctx; cashAccounts: Mon
         <p className={styles.muted}>{text.help}</p>
         {cashAccounts.length === 0 ? <p className={styles.muted}>{text.none}</p> : ctx.canEdit ? (
           <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
-            <Field label={text.account} error={fields.account}>
+            {cashAccounts.length === 1 ? (
+              <div>
+                <p className={styles.line}>{text.account}: <strong>{cashAccounts[0].name}</strong></p>
+                {fields.account ? <p className="lh-field-error" role="alert"><span>{fields.account}</span></p> : null}
+              </div>
+            ) : <Field label={text.account} error={fields.account}>
               {(control) => (
                 <Select {...control} value={chosen} disabled={busy} onChange={(event) => setAccountId(event.target.value)}>
                   {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                 </Select>
               )}
-            </Field>
+            </Field>}
             <div className={styles.grid2}>
               <Field label={text.date} error={fields.date}>
                 {(control) => <TextInput {...control} type="date" value={date} disabled={busy} onChange={(event) => setDate(event.target.value)} />}
@@ -77,6 +83,19 @@ export function CashSection({ ctx, cashAccounts }: { ctx: Ctx; cashAccounts: Mon
                 <li>{fill(text.countedIs, { amount: formatMoney(result.countedPence) })}</li>
                 <li><strong>{difference === 0 ? text.match : fill(difference > 0 ? text.over : text.under, { amount: formatMoney(Math.abs(difference)) })}</strong></li>
               </ul>
+              {difference !== 0 && ctx.canEdit ? (
+                <div className={styles.stackTight}>
+                  <p className={styles.line}>{difference > 0 ? text.overHelp : text.underHelp}</p>
+                  <div className="lh-actions">
+                    {difference > 0 ? <ButtonLink href={withLocale(`/business/${ctx.businessId}/sales`, "tab=takings", ctx.locale)}>{text.recordTakings}</ButtonLink> : (
+                      <>
+                        <ButtonLink href={withLocale(`/business/${ctx.businessId}/upload`, "", ctx.locale)}>{text.uploadReceipt}</ButtonLink>
+                        <ButtonLink href={withLocale(`/business/${ctx.businessId}/movements`, "", ctx.locale)}>{text.movements}</ButtonLink>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : null}
             </Notice>
           ) : null}
         </div>

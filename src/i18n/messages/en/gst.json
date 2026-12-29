@@ -3,7 +3,7 @@
     "gst": "GST"
   },
   "title": "GST return",
-  "description": "Worked out from your books. You file it yourself on the Revenue Jersey website; nothing here is sent for you.",
+  "description": "Worked out from your books. You send it to Revenue Jersey yourself.",
   "forbidden": "You do not have access to the GST figures of this business.",
   "notFound": "We could not find this business.",
   "loadError": "We could not load the GST return. Try again in a moment.",
@@ -61,7 +61,6 @@
     "ready": "Ready",
     "empty": "No data",
     "emptyHint": "Nothing is recorded for these dates. If you sold or bought anything, add it before you file a return of zeros.",
-    "readyHint": "Nothing in your books is stopping it. Look over the figures and prepare the sheet to file it.",
     "blockers": {
       "uncoded_lines": "Some money in this period has no category yet.",
       "bank_not_reviewed": "Your statements add up. They still have to be marked as checked.",
@@ -70,14 +69,18 @@
       "tray_not_empty": "Some bank statement lines have no category yet.",
       "not_supported": "This business is outside what the app can prepare for GST."
     },
-    "fixTray": "Open To review",
     "warningsTitle": "Worth a look ({count})",
-    "fixBank": "Open Accounts and statements",
     "prepare": "Prepare the return",
-    "pending": {
-      "one": "{count} thing left",
-      "other": "{count} things left"
-    }
+    "open": "Open the return",
+    "soFar": "See it so far",
+    "unsortedHint": "See what it is in Books. You can move it to its category there.",
+    "already": "Already sent it?",
+    "lines": {
+      "one": "{count} bank line needs a category",
+      "other": "{count} bank lines need a category",
+      "some": "Some bank lines need a category"
+    },
+    "correction": "A correction is waiting for you to report it"
   },
   "withoutGst": {
     "title": "Entries with no GST ({count})",
@@ -105,7 +108,8 @@
     "interimDue": "The interim payment is due by {date}.",
     "notSupportedTitle": "Outside what the app can prepare",
     "handoff": "Your accountant needs the handoff pack, which holds the figures of your books. You download it under “For your accountant”.",
-    "handoffLink": "Go to “For your accountant”"
+    "handoffLink": "Go to “For your accountant”",
+    "notSupportedBody": "You have too many GST-exempt sales for the app to work this out. You need an accountant for it."
   },
   "corrections": {
     "title": "Corrections to earlier returns",
@@ -149,7 +153,9 @@
         "order": "The end cannot be before the start.",
         "notOver": "That period is not over yet.",
         "description": "Say in a few words what was wrong."
-      }
+      },
+      "which": "Which return was wrong?",
+      "another": "Another period"
     },
     "confirmReportedTitle": "Record this correction as reported to Revenue Jersey today, {date}?",
     "confirmReported": "Do this after you have told Revenue Jersey. It cannot be undone here.",
@@ -164,5 +170,23 @@
   "readOnly": "You can look at this, but not change it. Ask the owner for edit access.",
   "notRegisteredTitle": "Not registered for GST in this period",
   "notRegisteredBody": "There is nothing to file for it.",
-  "showFigures": "Show what the books hold for this period"
+  "showFigures": "Show what the books hold for this period",
+  "soFar": {
+    "payable": "So far you owe {amount}",
+    "refundable": "So far Revenue Jersey owes you {amount}",
+    "nil": "So far nothing to pay: {amount}"
+  },
+  "status": {
+    "booksSay": "Your books say {amount}",
+    "toPay": "Still to pay {amount}",
+    "ends": "This period ends on {end}. Send it and pay by {due}.",
+    "canChange": {
+      "one": "It can change: {count} thing left.",
+      "other": "It can change: {count} things left."
+    },
+    "unknown": "We could not check whether you have sent it.",
+    "before": "This was due before you joined. Did you already send and pay it?",
+    "oldest": "{count} returns are overdue. This is the oldest."
+  },
+  "sum": "{sales} on your sales − {reclaim} you can claim back"
 }

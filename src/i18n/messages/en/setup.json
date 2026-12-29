@@ -19,7 +19,7 @@
   "steps": {
     "legalForm": {
       "question": "How is your business registered?",
-      "hint": "This decides which returns you send and when",
+      "hint": "A few questions, then you see your dates. This one decides which returns you send.",
       "where": "Look at the business name. If it ends in Limited or Ltd, or you have a certificate of incorporation, it is a company. If you work under your own name or a trading name, you are a sole trader.",
       "label": "Type of business",
       "options": {
@@ -44,7 +44,7 @@
       "label": "What the company does",
       "options": {
         "other": {
-          "label": "Services, a trade, hospitality or anything else",
+          "label": "A café, a trade, services or anything else",
           "description": "Most companies choose this"
         },
         "retail": {
@@ -175,7 +175,6 @@
       "where": "These are cases with extra rules that the app does not prepare. If you are not sure about one, leave it out and ask your accountant.",
       "label": "Special cases",
       "none": "None of these",
-      "or": "or",
       "noticeTitle": "The app cannot prepare your returns",
       "options": {
         "non_sterling_account": "It has a bank account that is not in pounds",
@@ -233,15 +232,14 @@
   },
   "done": {
     "title": "All set",
-    "saved": "Your answers are saved. You can change them later in the business profile.",
+    "saved": "You can change them later in the business profile.",
     "datesTitle": "Your next dates",
-    "lead": "The next date for each thing you have to do. We keep them in your calendar.",
-    "loading": "Working out your dates…",
-    "datesError": "Your answers are saved, but the dates did not load. Open the calendar to see them.",
     "noDates": "Nothing falls due in the next 12 months.",
     "home": "Go to my business",
     "calendar": "See the whole calendar",
-    "profile": "Add renewal dates and reminders"
+    "profile": "Add renewal dates and reminders",
+    "savedTitle": "Your answers are saved",
+    "statement": "Bring a bank statement"
   },
   "guide": {
     "open": "What do I need?",
@@ -252,7 +250,7 @@
         "what": "Your own tax return for the year, with a section for the business.",
         "need": [
           "Your TIN",
-          "Your sales and costs for the year: the app prepares them in Filings",
+          "Your sales and costs for the year: the app prepares them in Returns",
           "What you paid in Class 2 contributions"
         ],
         "how": "You fill it in online at gov.je with your own digital ID. There is no need to attach receipts."
@@ -285,7 +283,7 @@
         "need": [
           "Your GST number and your TIN",
           "All your invoices and receipts for the period in the app",
-          "The totals: the app works them out in Filings"
+          "The totals: the app works them out in Returns"
         ],
         "how": "Type the totals into Revenue Jersey's online form and pay by the same date."
       },
@@ -303,7 +301,7 @@
           "Every sale, cost and bank statement of the year in the app",
           "The year closed, in Year end"
         ],
-        "how": "Prepare the accounts in Filings, have a director sign them and keep them safe. You will need them for the company tax return."
+        "how": "Prepare the accounts in Returns, have a director sign them and keep them safe. You will need them for the company tax return."
       },
       "corporate_return": {
         "what": "The company's tax return for the year. You send it even if there is no tax to pay.",

@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { defaultLocale, messages, type SupportedLocale } from "@/i18n/config";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import Capabilities from "@/ui/landing/Capabilities";
-import Flow from "@/ui/landing/Flow";
 import Hero from "@/ui/landing/Hero";
 import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { ButtonLink } from "@/ui/primitives";
@@ -30,7 +29,7 @@ function localizedSection(section: string, locale: SupportedLocale): string {
 export async function generateMetadata({ searchParams }: HomeProps): Promise<Metadata> {
   const params = await searchParams;
   const copy = messages[resolveLocale(params?.locale)].landing;
-  return { title: `${copy.heroTitle} · LedgerHarbour` };
+  return { title: `LedgerHarbour · ${copy.eyebrow}`, description: copy.heroDescription };
 }
 
 export default async function Home({ searchParams }: HomeProps) {
@@ -48,11 +47,10 @@ export default async function Home({ searchParams }: HomeProps) {
             <img className={styles.brandLogo} src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={60} height={40} />
           </a>
           <nav className={styles.nav} aria-label={copy.navLabel}>
-            <a className={styles.navLink} href={localizedSection("flujo", locale)}>{copy.nav.howItWorks}</a>
-            <a className={styles.navLink} href={localizedSection("capacidades", locale)}>{copy.nav.capabilities}</a>
+            <a className={styles.navLink} href={localizedSection("capacidades", locale)}>{copy.nav.whatItDoes}</a>
           </nav>
           <div className={styles.tools}>
-            <LanguageSwitcher locale={locale} labels={{ ariaLabel: copy.languageLabel, english: "English", spanish: "Español" }} />
+            <LanguageSwitcher locale={locale} labels={{ ariaLabel: copy.languageLabel, english: "English", spanish: "Español" }} compact />
             <ButtonLink href={localizedPath("/login", locale)} variant="secondary">{copy.nav.enter}</ButtonLink>
           </div>
         </div>
@@ -60,16 +58,15 @@ export default async function Home({ searchParams }: HomeProps) {
 
       <main id="main" className={styles.main}>
         <Hero copy={copy} locale={locale} />
-        <Flow copy={copy} locale={locale} />
         <Capabilities copy={copy} locale={locale} />
 
         <section className={styles.closing} aria-labelledby="closing-title">
           <div className={`${styles.inner} ${styles.closingInner}`}>
-            <h2 id="closing-title" className={styles.statement}>{copy.localNote}</h2>
+            <h2 id="closing-title" className={styles.statement}>{copy.closingTitle}</h2>
             <div className={`lh-actions ${styles.closingActions}`}>
-              <ButtonLink href={localizedPath("/login", locale)} variant="primary">{copy.primaryAction}</ButtonLink>
-              <ButtonLink href={localizedPath("/register", locale)} variant="secondary">{copy.secondaryAction}</ButtonLink>
+              <ButtonLink href={localizedPath("/register", locale)} variant="primary">{copy.primaryAction}</ButtonLink>
             </div>
+            <p className={styles.closingNote}>{copy.checkNote}</p>
           </div>
         </section>
       </main>
@@ -77,7 +74,6 @@ export default async function Home({ searchParams }: HomeProps) {
       <footer className={styles.footer}>
         <div className={`${styles.inner} ${styles.footerInner}`}>
           <img className={styles.footerLogo} src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={96} height={64} />
-          <p className={styles.footerText}>{copy.footerDescription}</p>
         </div>
       </footer>
     </div>

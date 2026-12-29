@@ -60,6 +60,7 @@ test("what a movement pays is let go where the app says, and what is left to do 
   // Cancelling takings the bank paid says where they are let go, and there they can be; so can the invoice of a customer.
   const takingsUrl = `/business/${businessId}/sales?tab=takings&locale=es`;
   await page.goto(takingsUrl);
+  await page.getByRole("button", { name: /^2 ago 2026/ }).click(firstCompile);
   await page.getByRole("button", { name: /^Anular los cobros.*£80\.00|^Anular cobros.*£80\.00/ }).click(firstCompile);
   await page.getByRole("dialog").getByRole("button", { name: "Anular cobros" }).click();
   await expect(page.getByText(/Suéltalo primero en Movimientos: ábrelo y elige «Cambiar categoría»/)).toBeVisible();
@@ -99,7 +100,8 @@ test("what a movement pays is let go where the app says, and what is left to do 
   await look(page, "efectivo-eliminado");
   await page.getByRole("link", { name: "Ir a Cobros en caja" }).click();
   await expect(page).toHaveURL(/tab=takings/, firstCompile);
-  await page.getByRole("button", { name: /^Anular (los )?cobros.*£126\.00/ }).click(firstCompile);
+  await page.getByRole("button", { name: /^1 ago 2026/ }).click(firstCompile);
+  await page.getByRole("button", { name: /^Anular (los )?cobros.*£126\.00/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Anular cobros" }).click();
   await expect.poll(async () => (await api<{ id: string; voidedAt: string | null }[]>(page, `${base}/sales/takings`)).find((taking) => taking.id === cash.id)?.voidedAt ?? null).not.toBeNull();
 });

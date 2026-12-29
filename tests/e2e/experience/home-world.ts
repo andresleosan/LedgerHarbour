@@ -6,7 +6,7 @@ import { apiCall, approve, createBusiness, L, NAV_TIMEOUT, setUp, type Actor, ty
 import { signIn } from "../helpers/session";
 
 /** The populated business, a fresh approved one and a pending one, seeded once per spec file. */
-export interface HomeWorld { ids: Ids; states: Record<Actor, string> }
+export interface HomeWorld { ids: Ids; /** Approved, and nobody has said what it is: it has nothing at all, not even dates. */ bare: string; states: Record<Actor, string> }
 
 /** A loaded machine can take minutes to compile a route for the first time; the seed gives each page 180 s, so compile them first. */
 async function warmUp(browser: Browser, suffix: string): Promise<void> {
@@ -43,6 +43,8 @@ async function seedFresh(browser: Browser, suffix: string): Promise<HomeWorld> {
   ids.A = await createBusiness(owner, `Harbour Bakes ${suffix}`);
   ids.empty = await createBusiness(owner, `Quiet Corner Books ${suffix}`);
   ids.pending = await createBusiness(owner, `Pending Pastries ${suffix}`);
+  const bare = await createBusiness(owner, `Bare Shelf ${suffix}`);
+  await approve(admin, bare);
   await approve(admin, ids.A);
   await approve(admin, ids.empty);
   await setUp(owner, ids.empty);
@@ -75,7 +77,7 @@ async function seedFresh(browser: Browser, suffix: string): Promise<HomeWorld> {
   await owner.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) });
   await owner.locator("[data-testid='paper-row']:is([data-group='review'], [data-group='help'])").filter({ hasText: name }).waitFor({ timeout: NAV_TIMEOUT }).catch(() => undefined);
   await Promise.all([adminContext.close(), ownerContext.close()]);
-  return { ids, states };
+  return { ids, bare, states };
 }
 
 export const VIEWPORT = {

@@ -27,7 +27,6 @@ export type ReviewPayload = {
 /** `readable` false: the text printed is no valid value, so choosing it opens the box to correct it. */
 export type FieldChoice = { field: string; options: { value: string; readable: boolean }[] };
 export type MoneyAccount = { id: string; name: string; kind: "bank" | "cash"; isActive: boolean };
-export type PaymentChoice = "" | "paid" | "unpaid" | "paid_privately";
 export type Payment = { status: "paid"; accountId: string; paidOn: string; amountDebited: string; bankLine?: string } | { status: "unpaid"; bankLine?: string } | { status: "paid_privately" };
 export type Copy = typeof messages.en.invoices;
 export type GstCopy = typeof messages.en.purchases.gst;

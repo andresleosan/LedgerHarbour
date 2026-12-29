@@ -1,7 +1,20 @@
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-4); align-items: start; }
-.headings { display: grid; gap: var(--lh-space-1); margin: 0; padding: var(--lh-space-2) 0 var(--lh-space-2) var(--lh-space-5); overflow-wrap: anywhere; }
-.hint { margin: 0; }
 .form { display: grid; gap: var(--lh-space-4); max-width: 34rem; padding-block: var(--lh-space-3) var(--lh-space-4); }
 .end { font-weight: 700; }
 .fix { padding-bottom: var(--lh-space-2); }
+.fix > details > summary { padding-block: var(--lh-space-2); }
 .fix > details:first-of-type { margin-top: var(--lh-space-2); border-top: 0; }
+.end button { font-weight: 700; }
+.unlinked a { color: var(--lh-brand-strong); font-weight: 600; }
+/* A figure is a button: its own padding would push it past the column's edge. */
+.figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-1)); }
+.figure button { font-variant-numeric: tabular-nums; }
+@media (min-width: 640px) { .figure button { font-size: inherit; } }
+/* The groups read as one table: same columns in all, and their names said once. */
+@media (min-width: 640px) {
+  .tables :global(.lh-table) { table-layout: fixed; }
+  .tables :global(.lh-table) :is(th, td):nth-child(1) { width: 40%; }
+  .tables :global(.lh-table) :is(th, td):nth-child(n + 2) { width: 20%; }
+  /* Still in the table, with no height: taken out of it, the columns would lose their widths. */
+  .tables > :global(.lh-table-wrap ~ .lh-table-wrap) :global(thead th) { height: 0; padding-block: 0; border: 0; line-height: 0; clip-path: inset(50%); }
+}

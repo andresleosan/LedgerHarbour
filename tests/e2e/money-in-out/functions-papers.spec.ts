@@ -11,6 +11,7 @@ import { relayFetches } from "../documents/relay-fetch";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { paperHref } from "../helpers/papers";
+import { openMore } from "../helpers/more-menu";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -151,7 +152,7 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId("other-files").setInputFiles(pdf(`filed-loan-${viewport.width}.pdf`));
       const row = queueRow(page, `filed-loan-${viewport.width}.pdf`);
       await expect(row).toContainText("Kept in Documents", firstCompile);
-      await expect(row.getByRole("link", { name: /See your documents$/ })).toHaveAttribute("href", `/business/${world.uploadId}/documents?locale=en#other-papers`);
+      await expect(row.getByRole("link", { name: /See your documents$/ })).toHaveAttribute("href", `/business/${world.uploadId}/documents?locale=en&papers=other#other-papers`);
       await expect(row.getByRole("link", { name: /Review this invoice$/ })).toHaveCount(0);
       await context.close();
     });
@@ -194,17 +195,18 @@ for (const viewport of VIEWPORTS) {
       await context.close();
     });
 
-    test("upload: the camera and file buttons swap which one is primary by screen size", async ({ browserWithDiagnostics: browser }) => {
+    test("upload: the camera is offered on a phone, where it is the primary button", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       const camera = page.getByRole("button", { name: "Take photo" });
       const choose = page.getByRole("button", { name: "Choose files" });
-      await expect(camera).toBeVisible(firstCompile);
-      await expect(choose).toBeVisible();
+      await expect(choose).toBeVisible(firstCompile);
+      // A computer without a touch screen has no use for it.
+      await expect(camera).toHaveCount(viewport.mobile ? 1 : 0);
       await expect(page.locator('input[type="file"][capture="environment"]')).toBeHidden();
       await expect(page.locator('input[type="file"][capture="environment"]')).toHaveCount(1);
       await expect(viewport.mobile ? camera : choose).toHaveClass(/lh-button-primary/);
-      await expect(viewport.mobile ? choose : camera).toHaveClass(/lh-button-secondary/);
+      if (viewport.mobile) await expect(choose).toHaveClass(/lh-button-secondary/);
       await context.close();
     });
 
@@ -223,35 +225,49 @@ for (const viewport of VIEWPORTS) {
 
     // --------------------------------------------------------------- documents
 
-    test("documents: read invoices show their status, Open review and Download", async ({ browserWithDiagnostics: browser }) => {
+    test("documents: read invoices show their status when it needs a look, their invoice and Download", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/documents"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Documents" })).toBeVisible(firstCompile);
       const rows = page.getByTestId("document-row");
       const approved = rows.filter({ hasText: "supplier-Alpha_Supplies-" });
-      await expect(approved.getByText("Approved", { exact: true })).toBeVisible();
-      await expect(approved.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`^/business/${world.booksId}/invoices/[^/?]+\\?locale=en$`));
+      await expect(approved).toBeVisible();
+      // In the books is the usual thing and is not said; the menu explains why its paper cannot be deleted.
+      await expect(approved.getByText(/^(Approved|To review)$/)).toHaveCount(0);
+      const sheet = await openMore(approved);
+      await expect(sheet).toContainText("Its invoice is in your books.");
+      await expect(sheet.getByRole("button", { name: "Delete this paper" })).toHaveCount(0);
+      await expect(sheet.getByRole("link", { name: "See its invoice" })).toHaveAttribute("href", new RegExp(`^/business/${world.booksId}/invoices/[^/?]+\\?locale=en$`));
       const toReview = rows.filter({ hasText: "supplier-Gamma_Supplies-" });
       await expect(toReview.getByText("To review", { exact: true })).toBeVisible();
-      await toReview.getByRole("button", { name: /^More/ }).click();
-      const download = toReview.getByRole("link", { name: /^Download supplier-Gamma_Supplies-/ });
+      await page.keyboard.press("Escape");
+      await openMore(toReview);
+      await expect(sheet).toContainText("supplier-Gamma_Supplies-");
+      const download = sheet.getByRole("link", { name: "Download", exact: true });
       const downloaded = await browserApiRequest(page, (await download.getAttribute("href")) as string);
       expect(downloaded.status).toBe(200);
-      await expect(toReview.getByText(/^Uploaded /)).toBeVisible();
-      // The header offers one upload link when there is something on the page.
-      await expect(main(page).getByRole("link", { name: "Upload", exact: true })).toHaveCount(1);
+      await expect(sheet).toContainText(/Uploaded \d/);
+      await page.keyboard.press("Escape");
+      // The row opens the paper itself.
+      const paper = context.waitForEvent("page");
+      await toReview.getByRole("button", { name: /See the paper, in a new tab/ }).click();
+      await (await paper).close();
+      // Uploading is in the app's own menu, not repeated in the page.
+      await expect(main(page).getByRole("link", { name: "Upload", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /^Upload/ }).first()).toBeAttached();
       await context.close();
     });
 
     test("documents: a paper that is only filed appears under Other papers with its type, year and a working Download", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/documents"), NAV);
-      const section = page.locator("#other-papers");
-      await expect(section.getByRole("heading", { level: 2, name: "Other papers" })).toBeVisible(firstCompile);
+      await page.getByRole("button", { name: "Other papers (1)" }).click(firstCompile);
+      const section = page.getByRole("region", { name: "Other papers" });
+      await expect(section).toBeVisible(firstCompile);
       await expect(section).toContainText("A loan agreement");
       await expect(section).toContainText("2025");
       await expect(section).not.toContainText("loan_agreement");
-      const link = section.getByRole("link", { name: /^Download loan-agreement-/ });
+      const link = (await openMore(section.getByRole("listitem"))).getByRole("link", { name: "Download", exact: true });
       const downloaded = await browserApiRequest(page, (await link.getAttribute("href")) as string);
       expect(downloaded.status).toBe(200);
       expect(downloaded.headers["content-disposition"]).toContain("loan-agreement-");
@@ -278,7 +294,7 @@ for (const viewport of VIEWPORTS) {
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("Gamma Supplies");
 
-      for (const [chip, count] of [["All", 3], ["Not paid (2)", 2], ["To review (1)", 1]] as const) {
+      for (const [chip, count] of [["All (3)", 3], ["Not paid (2)", 2], ["To review (1)", 1]] as const) {
         await page.getByRole("button", { name: chip, exact: true }).click();
         await expect(page.getByRole("button", { name: chip, exact: true })).toHaveAttribute("aria-pressed", "true");
         await expect(rows).toHaveCount(count);
@@ -289,14 +305,14 @@ for (const viewport of VIEWPORTS) {
       // One Back leaves the page: the chips replace the address instead of adding to it.
       await page.goto(url(world.booksId, "/movements"));
       await page.goto(`/business/${world.booksId}/invoices?locale=en`);
-      await page.getByRole("button", { name: "All", exact: true }).click();
+      await page.getByRole("button", { name: "All (3)", exact: true }).click();
       await expect(page).toHaveURL(/status=all/);
       await page.goBack();
       await expect(page).toHaveURL(new RegExp(`/business/${world.booksId}/movements`));
       await context.close();
     });
 
-    test("invoices: ?status=unpaid still filters, and a row shows total, date and category, never an id", async ({ browserWithDiagnostics: browser }) => {
+    test("invoices: ?status=unpaid still filters, and a row shows what is owed, its date and how to pay it, never an id", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.booksId}/invoices?status=unpaid&locale=en`, NAV);
       const rows = page.getByTestId("invoice-row");
@@ -305,9 +321,15 @@ for (const viewport of VIEWPORTS) {
       const alpha = rows.filter({ hasText: "Alpha Supplies" });
       await expect(alpha).toContainText("£120.00");
       await expect(alpha).toContainText("1 Aug 2026");
-      await expect(alpha).toContainText("Premises");
-      await expect(alpha.getByTestId("invoice-payment")).toHaveText("Not paid");
+      await expect(alpha.getByRole("button", { name: "Mark paid Alpha Supplies" })).toBeVisible();
+      // What is still to review is owed too, so the sum says it is not the whole of it.
+      await expect(main(page)).toContainText("£240.00 to pay so far");
+      await expect(main(page).getByRole("link", { name: "1 invoice to review is not counted here" })).toBeVisible();
       await expect(alpha.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`/business/${world.booksId}/invoices/[^/?]+\\?locale=en&status=unpaid$`));
+      expect(await main(page).innerText()).not.toMatch(UUID);
+      // The category is said in the whole list.
+      await page.goto(`/business/${world.booksId}/invoices?status=all&locale=en`);
+      await expect(rows.filter({ hasText: "Alpha Supplies" })).toContainText("Premises", firstCompile);
       expect(await main(page).innerText()).not.toMatch(UUID);
       await context.close();
     });

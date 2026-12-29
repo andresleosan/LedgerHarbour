@@ -29,7 +29,7 @@ test("«Approve all» goes by what stands now, and a lost answer never takes the
   await page.goto(`/business/${businessId}/inbox?locale=en`);
   const rows = page.getByTestId("invoice-row");
   await expect(rows).toHaveCount(3, firstCompile);
-  await expect(page.getByRole("button", { name: "Approve the 3 ready" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("button", { name: "Approve the 3 ready · £360.00" })).toBeVisible(firstCompile);
   const first = asked;
   await page.clock.runFor(15_500);
   await expect.poll(() => asked).toBe(first + 1);
@@ -42,7 +42,7 @@ test("«Approve all» goes by what stands now, and a lost answer never takes the
   const idOf = (supplier: string) => invoices.find((invoice) => invoice.supplier === supplier)!.id;
   await api(page, `/api/invoices/${idOf("Alpha Example")}/review`, "PATCH", { total: "75.00", taxAmount: "", subtotal: "" });
   await api(page, `/api/invoices/${idOf("Beta Example")}/review`, "PATCH", { invoiceDate: null });
-  await page.getByRole("button", { name: "Approve the 3 ready" }).click();
+  await page.getByRole("button", { name: "Approve the 3 ready · £360.00" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("£195.00");
   await dialog.getByRole("button", { name: "Approve the 2 ready" }).click();

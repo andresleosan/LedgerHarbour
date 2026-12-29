@@ -1,15 +1,17 @@
 /* Layout only, tokens only. */
-.drop { display: grid; gap: var(--lh-space-3); justify-items: center; padding: var(--lh-space-8) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); background: var(--lh-surface); text-align: center; }
+.drop { display: grid; gap: var(--lh-space-3); justify-items: center; padding: var(--lh-space-5) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); background: var(--lh-surface); text-align: center; }
 .dropIcon { width: 2.5rem; height: 2.5rem; color: var(--lh-brand-strong); }
 .dropTitle { margin: 0; font-size: var(--lh-text-xl); line-height: 1.3; }
 .dropText { margin: 0; color: var(--lh-ink-muted); }
 .dropActions { display: grid; gap: var(--lh-space-2); width: 100%; max-width: 22rem; }
 /* With papers in the list, only its two buttons stay, side by side. */
-.addMore .dropActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.addMore .dropActions { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
+.addMore .dropActions > :only-child { grid-column: 1 / -1; }
 .small { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .fold > summary { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); cursor: pointer; font-size: var(--lh-text-sm); font-weight: 600; }
 .foldBody { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-2) 0 var(--lh-space-3); }
 @media (min-width: 640px) {
   .drop { padding: var(--lh-space-12) var(--lh-space-6); }
+  .addMore .dropActions { max-width: 22rem; }
   .drop .dropActions { display: flex; justify-content: center; max-width: none; }
 }

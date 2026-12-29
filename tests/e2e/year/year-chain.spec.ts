@@ -42,10 +42,10 @@ async function addUnpaidInvoice(page: Page, businessId: string) {
   await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=en`);
   // On a phone the review opens guided (LH-082); "view=form" is the full form this helper fills in.
   await page.goto(`${await page.getByRole("link", { name: "Open review" }).getAttribute("href")}&view=form`);
-  await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible(firstCompile);
   await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "Correction saved." }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "Saved." }).first()).toBeVisible();
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await page.getByLabel("Not paid yet").check();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -77,9 +77,10 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv });
 
   await page.goto(`/business/${businessId}/year?locale=en`);
-  const workbook = page.getByRole("region", { name: "Your workbook" });
-  await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toBeVisible(firstCompile);
-  await expect(workbook).toContainText("3 movements have no category yet.");
+  const workbook = page.getByRole("region", { name: "Your accountant's workbook (Excel)" });
+  const everything = page.getByRole("region", { name: "Everything for your accountant" });
+  await expect(everything).toContainText("3 movements have no category yet.", firstCompile);
+  await expect(workbook).toContainText("You can download it when every movement has a category.");
   await expect(workbook.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals by category" });
   // The totals are a closed row of the page.
@@ -92,28 +93,30 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await expectNoHorizontalOverflow(page);
 
   // The blocker's link opens the tray with exactly those lines; code them all there.
-  const fix = workbook.getByRole("link", { name: "Give them a category" });
+  const fix = everything.getByRole("link", { name: "Give them a category" });
   await expect(fix).toHaveAttribute("href", `/business/${businessId}/movements/review?locale=en`);
   await fix.click();
   await expect(page).toHaveURL(`/business/${businessId}/movements/review?locale=en`, firstCompile);
   const trayRows = page.getByTestId("review-line");
   await expect(trayRows).toHaveCount(3, firstCompile);
-  for (const [narrative, code, left] of [["Coffee Co", "Premises", 2], ["Bank fee", "Premises", 1], ["Customer payment", "Sales", 0]] as const) {
+  for (const [narrative, code, left] of [["Customer payment", "Sales", 2], ["Bank fee", "Premises", 1], ["Coffee Co", "Premises", 0]] as const) {
     const row = trayRows.filter({ hasText: narrative });
-    await (await hydrated(row.getByRole("button", { name: /^(Choose|Something else)/ }))).click();
+    // From the top of the list down: once one is filed by hand, the one under it opens by itself.
+    if (left === 2) await (await hydrated(row.getByRole("button", { name: /^(Choose|Something else)/ }))).click();
     await row.getByLabel("What is it?").fill(code);
-    await row.getByRole("button", { name: code, exact: true }).click();
+    await row.getByRole("group", { name: "Categories", exact: true }).getByRole("button", { name: code, exact: true }).click();
     await expect(trayRows).toHaveCount(left, firstCompile);
   }
 
   // Back on the year: the workbook downloads again and nothing waits for a code.
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(workbook).toContainText("Your accountant's workbook with this year's 4 movements filled in.", firstCompile);
-  await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toHaveCount(0);
+  await expect(workbook).not.toContainText("You can download it when every movement has a category.");
+  await expect(everything).not.toContainText("no category yet");
   await openTotals();
   await expect(totals).toContainText("Waiting for a category: 0 movements");
   await expect(totals.getByRole("link", { name: /Waiting for a category/ })).toHaveCount(0);
-  expect(await totals.getByRole("article", { name: "Expenses", exact: true }).locator("dd").allTextContents()).toEqual(["-£10.70", "-£10.70"]);
+  expect(await totals.getByRole("article", { name: "Costs", exact: true }).locator("dd").allTextContents()).toEqual(["-£10.70", "-£10.70"]);
   expect(await totals.getByRole("article", { name: "Income", exact: true }).locator("dd").allTextContents()).toEqual(["£145.00", "£145.00"]);
 
   const [annex] = await Promise.all([page.waitForEvent("download"), workbook.getByRole("link", { name: "Download closing notes for your accountant" }).click()]);
@@ -130,7 +133,8 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await unpaid.click();
   await expect(page).toHaveURL(/\/invoices\?locale=en&status=unpaid$/, firstCompile);
   await expect(page.getByTestId("invoice-row")).toHaveCount(1);
-  await expect(page.getByTestId("invoice-payment")).toHaveText("Not paid");
+  await expect(page.locator("#main")).toContainText(/£[\d,.]+ to pay/);
+  await expect(page.getByTestId("invoice-row").getByRole("button", { name: /^Mark paid/ })).toBeVisible();
 
   // An earlier year does not owe an invoice dated after its end: the counts follow the closing notes.
   const current = (await api<{ id: string; status: string }[]>(page, `${base}/financial-years`, "GET", undefined)).find((item) => item.status === "open")!;

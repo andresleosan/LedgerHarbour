@@ -53,6 +53,8 @@ export default function AppShell({ children, identity, businesses, locale, platf
   const sections = activeBusiness ? buildNavSections(SHELL_NAV_ITEMS, extraNav[activeBusiness.id] ?? []) : [];
   const businessPath = activeBusiness ? pathname.slice(`/business/${activeBusiness.id}`.length) : "";
   const pending = usePendingCount(activeBusiness?.id, pathname);
+  /** No business is open: only the logo, the account and the page. */
+  const bare = !activeBusiness;
   const canEdit = activeBusiness ? can(activeBusiness.role, "edit_finance") : true;
   const state: ShellState = {
     locale: activeLocale,
@@ -73,17 +75,17 @@ export default function AppShell({ children, identity, businesses, locale, platf
   return (
     <ToastProvider>
       <ConfirmProvider>
-        <div className="app-shell">
+        <div className="app-shell" data-bare={bare ? "" : undefined}>
           <a className="lh-skip" href="#main">{copy.skipToContent}</a>
           <header className="shell-header">
-            <a className="shell-brand" href={hrefFor("/portfolio")} aria-label="LedgerHarbour"><span className="shell-brand-shield"><img src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={90} height={60} /></span><span className="shell-brand-name" aria-hidden="true">LedgerHarbour</span></a>
+            <a className="shell-brand" href={hrefFor(activeBusiness ? `/business/${activeBusiness.id}` : "/portfolio")} aria-label="LedgerHarbour"><span className="shell-brand-shield"><img src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={90} height={60} /></span><span className="shell-brand-name" aria-hidden="true">LedgerHarbour</span></a>
             {/* A name that opens something only when there is something to choose. */}
-            {businesses.length > 1 || (!activeBusiness && businesses.length === 1) ? (
+            {!activeBusiness ? null : businesses.length > 1 ? (
               <button type="button" className="shell-business-button" aria-haspopup="dialog" onClick={() => setSheet("business")}>
-                <span className="shell-business-name">{activeBusiness?.name ?? copy.chooseBusiness}{activeBusiness ? <span className="sr-only">: {copy.switchBusiness}</span> : null}</span>
+                <span className="shell-business-name">{activeBusiness.name}<span className="sr-only">: {copy.switchBusiness}</span></span>
                 <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
-            ) : <p className="shell-business-name shell-business-only">{activeBusiness?.name ?? "LedgerHarbour"}</p>}
+            ) : <p className="shell-business-name shell-business-only">{activeBusiness.name}</p>}
             <div className="shell-header-account">
               <ShellMenu className="shell-account-menu" summary={<><span className="sr-only">{copy.account}: </span><span className="shell-switch-name">{identity.displayName || identity.email}</span></>}>
                 <AccountMenu state={state} identity={identity} firebaseConfig={firebaseConfig} signOutAction={signOutAction} />
@@ -91,17 +93,19 @@ export default function AppShell({ children, identity, businesses, locale, platf
             </div>
           </header>
           <div className="shell-body">
-            <aside className="shell-aside">
-              <Sidebar state={state} />
-            </aside>
+            {activeBusiness ? <aside className="shell-aside"><Sidebar state={state} activeBusiness={activeBusiness} /></aside> : null}
             <div className="shell-content">
               <SectionNav state={state} />
               <main id="main" className="shell-main"><ViewerProvider value={canEdit}>{children}</ViewerProvider></main>
             </div>
           </div>
-          <TabBar state={state} moreOpen={sheet === "more"} onOpenMore={() => setSheet("more")} />
-          <MoreSheet state={state} open={sheet === "more"} onClose={() => setSheet(null)} identity={identity} firebaseConfig={firebaseConfig} signOutAction={signOutAction} />
-          <BusinessSheet state={state} open={sheet === "business"} onClose={() => setSheet(null)} />
+          {activeBusiness ? (
+            <>
+              <TabBar state={state} activeBusiness={activeBusiness} moreOpen={sheet === "more"} onOpenMore={() => setSheet("more")} />
+              <MoreSheet state={state} open={sheet === "more"} onClose={() => setSheet(null)} identity={identity} firebaseConfig={firebaseConfig} signOutAction={signOutAction} />
+              <BusinessSheet state={state} open={sheet === "business"} onClose={() => setSheet(null)} />
+            </>
+          ) : null}
         </div>
       </ConfirmProvider>
     </ToastProvider>

@@ -28,11 +28,15 @@
     "oneInvoice": "1 factura",
     "manyInvoices": "{count} facturas",
     "noInvoices": "Sin facturas",
-    "unpaid": "{amount} sin pagar",
     "credit": "{amount} a tu favor",
     "invoicesOf": "Facturas de {name}",
     "noDate": "Sin fecha",
-    "nav": "Proveedores"
+    "nav": "Proveedores",
+    "toPay": "{amount} por pagar",
+    "toPayWord": "por pagar",
+    "toReview": "{n} por revisar",
+    "nothingToPay": "Nada por pagar",
+    "mergeFound": "¿Mismo proveedor? {from} y {into}"
   },
   "gst": {
     "treatmentLabel": "Tratamiento de GST",
@@ -73,7 +77,7 @@
       "other": "Otra cosa",
       "bank_statement": "Un extracto bancario"
     },
-    "typeHint": "Todo lo que no sea una factura o un ticket se archiva de forma segura y se guarda para tus registros. No se lee ni se convierte en factura.",
+    "typeHint": "Se guarda con tus papeles. No se lee.",
     "yearLabel": "¿De qué año es?",
     "stored": "Archivado. Se guarda con tus registros y no se ha leído."
   }

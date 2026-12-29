@@ -1,8 +1,9 @@
 /** How each paper of the upload list reads: its title, its state in a few words, and what is left to do with it. No React here. */
-import type { messages } from "@/i18n/config";
+import type { messages, SupportedLocale } from "@/i18n/config";
+import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
 import { NEEDS_ANOTHER_FILE, UPLOAD_ERROR_KEYS } from "@/modules/documents/upload-error-text";
 
-import { totalText } from "../invoices/_components/invoice-text";
+import { dateText, totalText } from "../invoices/_components/invoice-text";
 import { pendingState, reasonText } from "../invoices/_components/pending-shared";
 import { comesBack, isLeaving, isMoving, isSettled, type Hold, type Paper, type PaperError } from "./paper-queue";
 
@@ -33,8 +34,14 @@ export const titleOf = (paper: Paper, texts: Texts): string => paper.invoice?.su
 /** What it adds up to, once read: at the end of the first line, whole however long the supplier's name is. */
 export const amountOf = (paper: Paper): string => (paper.invoice ? totalText({ ...paper.invoice, warnings: paper.invoice.pending?.warnings }) : "");
 
-/** `doubt`: it says what the owner has to look at. */
-export function stateOf(paper: Paper, texts: Texts, locale: string): { text: string; tone?: "bad" | "doubt" } {
+/** The invoice of a paper just read, when it can be approved as it stands. */
+export function readyToApprove(paper: Paper): PendingInvoice | null {
+  const pending = groupOf(paper) === "review" ? paper.invoice?.pending : null;
+  return pending && pendingState(pending).state === "ready" ? pending : null;
+}
+
+/** `doubt`: it says what the owner has to look at. `after`: said behind it in grey. */
+export function stateOf(paper: Paper, texts: Texts, locale: SupportedLocale): { text: string; tone?: "bad" | "doubt"; after?: string } {
   const { reader, queue, pending } = texts.capture;
   if (paper.failedAction) return { text: reader.actionFailed, tone: "bad" };
   switch (paper.step) {
@@ -66,11 +73,14 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
   const pendingInvoice = paper.invoice?.pending;
   // A category is chosen for the owner when the invoice is opened: until then it is no doubt.
   const state = pendingInvoice ? pendingState(pendingInvoice, pendingInvoice.headingId ?? "to be chosen") : null;
-  if (state?.state !== "blocked") return { text: reader.ready };
-  return { text: reasonText(state.reason, pending), tone: "doubt" };
+  const day = pendingInvoice ? dateText(pendingInvoice.invoiceDate, locale) : "";
+  const after = day ? { after: day } : {};
+  if (state?.state === "blocked") return { text: reasonText(state.reason, pending), tone: "doubt", ...after };
+  if (state?.state === "ready" && pendingInvoice?.categoryName) return { text: [day, pendingInvoice.categoryName].filter(Boolean).join(" · ") };
+  return { text: reader.ready, ...after };
 }
 
-export interface QueueSummary { text: string; /** What is going on. The text can change many times in the same one. */ stage: "sending" | "offline" | "limit" | "reading" | "waiting" | "ended"; /** Papers out of the way, of all of them; null when nothing moves. */ progress: { done: number; total: number } | null; review: Paper[] }
+export interface QueueSummary { text: string; /** What is going on. The text can change many times in the same one. */ stage: "sending" | "offline" | "limit" | "reading" | "waiting" | "ended"; /** Papers out of the way, of all of them; null when nothing moves, or will until reading goes on. */ progress: { done: number; total: number } | null; review: Paper[] }
 
 /** The one sentence over the list. It changes when something ends, not with every question to the server. */
 export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Texts["capture"]["queue"]): QueueSummary {
@@ -83,17 +93,18 @@ export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Te
   const say = (some: string, one: string, left: number) => (total === 1 ? one : fill(some, { i: total - left + 1, n: total }));
   const progress = moving > 0 ? { done: total - moving, total } : null;
   if (leaving > 0) return { text: hold ? queue[hold.reason] : say(queue.sending, queue.sendingOne, leaving), stage: hold ? hold.reason : "sending", progress, review };
-  if (moving > 0) {
-    const off = papers.filter(isMoving).every((paper) => paper.reading?.state === "queued" && !paper.reading.readerOnline);
-    return { text: off ? queue.readerOff : say(queue.reading, queue.readingOne, moving), stage: off ? "waiting" : "reading", progress, review };
-  }
   const had = papers.filter((paper, index) => paper.step === "duplicate" && groups[index] === "done").length;
   const gone = papers.filter((paper, index) => paper.invoice?.gone && groups[index] === "done").length;
   const part = (n: number, some: string, one = some) => (n > 0 ? [fill(n === 1 ? one : some, { n })] : []);
-  return {
-    text: [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview), ...part(count("done") - had - gone, queue.saved, queue.savedOne), ...part(gone, queue.out, queue.outOne), ...part(had, queue.had, queue.hadOne)].join(" · "),
-    stage: "ended", progress, review,
-  };
+  const wanted = [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview)];
+  const finished = [...part(count("done") - had - gone, queue.saved, queue.savedOne), ...part(gone, queue.out, queue.outOne), ...part(had, queue.had, queue.hadOne)];
+  if (moving > 0) {
+    const off = papers.filter(isMoving).every((paper) => paper.reading?.state === "queued" && !paper.reading.readerOnline);
+    // Reading is paused: nothing will happen while the owner looks, so what there is can be dealt with now.
+    if (off) return { text: moving === total ? queue.readerOff : [...wanted, ...finished, ...part(moving, queue.toBeRead, queue.toBeReadOne)].join(" · "), stage: "waiting", progress: null, review };
+    return { text: wanted.length > 0 ? [say(queue.readingShort, queue.readingOne, moving), ...wanted].join(" · ") : say(queue.reading, queue.readingOne, moving), stage: "reading", progress, review };
+  }
+  return { text: [...wanted, ...finished].join(" · "), stage: "ended", progress, review };
 }
 
 const RANK: Record<PaperGroup, number> = { help: 0, review: 1, moving: 2, done: 3 };

@@ -4,6 +4,7 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { openLine } from "../helpers/bank-lines";
 import { signIn } from "../helpers/session";
 import { ceiling, upTo } from "../helpers/ceilings";
 
@@ -49,7 +50,7 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await api(page, `${base}/movements`, "POST", { accountId: bank.id, date: `${year}-03-10`, narrative: "Rent March", headingId: premises.id, amount: "-45.00" });
 
   await page.reload();
-  const link = page.getByRole("link", { name: "Import statement" });
+  const link = page.getByRole("link", { name: "Import statement" }).first();
   await expect(link).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`, firstCompile);
   await page.goto(`/business/${businessId}/movements/import?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Import a statement" })).toBeVisible();
@@ -83,13 +84,14 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expect(preview.getByLabel("Date column").locator("option:checked")).toHaveText("Date");
   await expect(preview.getByLabel("Description column").locator("option:checked")).toHaveText("Description");
   await expect(preview.getByLabel("Amount column").locator("option:checked")).toHaveText("Amount");
-  const previewRows = preview.getByRole("listitem").filter({ hasText: /Already recorded|New/ });
+  // What is new says nothing; what is left out says why.
+  const previewRows = preview.getByRole("listitem").filter({ hasText: /£/ });
   await expect(previewRows).toHaveCount(5);
   await expect(previewRows.filter({ hasText: "LANDLORD LTD" })).toContainText("Already recorded");
   await expect(previewRows.filter({ hasText: "Card takings" })).toContainText("+£120.00 in");
   await expect(previewRows.filter({ hasText: "Coffee Co" })).toContainText("-£3.20 out");
   await preview.getByRole("button", { name: "Import 4 lines" }).click();
-  await expect(step1.getByRole("status")).toContainText("4 lines imported.");
+  await expect(page.locator("#main").getByRole("status").filter({ hasText: "4 lines imported." })).toBeVisible();
   await expect(preview).toHaveCount(0);
 
   // The lines it left to review are right there: four waiting; give one a category.
@@ -97,7 +99,7 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expect(trayRows).toHaveCount(4);
   await expect(trayRows.filter({ hasText: "Customer, refund" })).toContainText("+£25.00 in");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
-  await coffee.getByRole("button", { name: /^Choose/ }).click();
+  await openLine(coffee);
   // One field finds the category, and a tap on it files the line: there is no second button.
   await coffee.getByLabel("What is it?").fill("prem");
   await coffee.getByRole("button", { name: "Premises", exact: true }).click(firstCompile);
@@ -107,17 +109,17 @@ test("owner imports a bank statement, skips what is already recorded and gives i
 
   // The same file again imports nothing.
   await page.locator("#statement-file").setInputFiles(statement);
-  await expect(preview).toContainText("0 new lines to import");
   await expect(preview).toContainText("4 already imported before");
   await expect(preview).toContainText("1 already recorded from invoices or by hand");
-  await expect(preview.getByRole("button", { name: "Import 0 lines" })).toBeDisabled();
-  await expect(preview).toContainText("There are no new lines to import.");
+  await expect(preview.getByRole("button", { name: /^Import \d+ line/ })).toHaveCount(0);
+  await expect(preview).toContainText("You already have all of these.");
 
   // A file with a bad amount shows the line and imports nothing.
   await page.locator("#statement-file").setInputFiles(statementFile([`17/03/${year},Fine line,1.00`, `18/03/${year},Broken line,12.345`]));
   await expect(preview.getByRole("alert")).toContainText("Line 3: the amount cannot be read.");
-  await expect(preview.getByRole("alert")).toContainText("Nothing has been imported. Fix the file or the columns and try again.");
-  await expect(preview.getByRole("button", { name: "Import 1 line" })).toBeDisabled();
+  await expect(preview.getByRole("alert")).toContainText("Nothing has been imported. Check the columns, or download the file again from your bank.");
+  await expect(preview.getByRole("button", { name: /^Import \d+ line/ })).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: "Choose another file" })).toBeVisible();
   const waiting = await api<unknown[]>(page, `${base}/statement-imports/tray?yearId=${openYear.id}`, "GET", undefined);
   expect(waiting).toHaveLength(3);
   const movements = await api<{ origin: string }[]>(page, `${base}/movements?yearId=${openYear.id}`, "GET", undefined);
@@ -152,11 +154,11 @@ test("a statement that is already in another account says so, with that account 
   const account = page.getByRole("combobox").first();
   await account.selectOption(second.id);
   await expect(page.getByText("Todos sus movimientos están allí.")).toBeVisible(firstCompile);
-  await expect(page.getByRole("button", { name: /^Importar \d+ líneas/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Importar \d+ líneas/ })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button", { name: "Es de «Banco uno»" }).click();
   await expect(account).toHaveValue(first.id);
-  await expect(page.getByText("No hay líneas nuevas para importar.")).toBeVisible();
+  await expect(page.getByText("Ya tienes todas estas.")).toBeVisible();
   await account.selectOption(second.id);
   await page.getByRole("button", { name: "Importar aquí también" }).click();
   await expect(page.getByText("2 líneas importadas.")).toBeVisible();

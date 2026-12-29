@@ -15,6 +15,7 @@ export default function InvoiceFilters({ label, options, value }: { label: strin
   return (
     <Chips
       label={label}
+      labelHidden
       options={options.map(({ value: optionValue, label: optionLabel }) => ({ value: optionValue, label: optionLabel }))}
       value={value}
       onChange={(next) => {

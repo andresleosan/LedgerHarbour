@@ -44,6 +44,7 @@ export default function BusinessSwitcher({ businesses, locale, activeBusinessId,
           )}
         </li>
       ))}
+      <li className="business-option"><Link href={navHref("/portfolio", locale)}><span className="business-option-name">{copy.allBusinesses}</span></Link></li>
     </ul>
   );
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { t } from "@/modules/experience/text";
 import { humanLabel } from "@/ui/labels/human-label";
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, Row, Rows, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import type { PageAccess } from "../settings/_lib/page-access";
@@ -46,11 +46,11 @@ export default function JoinRequestsView({ businessId, access }: { businessId: s
   useEffect(() => { if (mayList) void load(); }, [mayList, load]);
 
   const title = t(locale, "members.requests.title");
-  const description = access ? t(locale, "members.requests.description", { business: access.businessName }) : t(locale, "members.requests.descriptionNoName");
+  const description = t(locale, "members.requests.descriptionNoName");
 
   if (!mayList) {
     return (
-      <div className={s.page}>
+      <div className="lh-page">
         <PageHeader title={title} description={description} />
         <Notice tone="info">{t(locale, "members.requests.notAllowed")}</Notice>
       </div>
@@ -62,7 +62,8 @@ export default function JoinRequestsView({ businessId, access }: { businessId: s
 
   const review = async (request: JoinRequest, decision: "approved" | "rejected") => {
     const person = personOf(request);
-    if (decision === "rejected" && !(await confirm({ title: t(locale, "members.requests.rejectTitle", { person }), body: t(locale, "members.requests.rejectBody"), confirmLabel: t(locale, "members.requests.reject"), cancelLabel: t(locale, "members.requests.cancel"), tone: "default" }))) return;
+    // Rejecting can be asked for again. Letting someone in cannot be undone: taking it away does not take back what they saw.
+    if (decision === "approved" && !(await confirm({ title: t(locale, "members.requests.approveTitle", { person }), body: t(locale, "members.requests.approveBody"), confirmLabel: t(locale, "members.requests.approveConfirm"), cancelLabel: t(locale, "members.requests.cancel"), tone: "default" }))) return;
     setBusy(request.id); setRowError(null);
     try {
       const response = await fetch(api, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ joinRequestId: request.id, decision }) });
@@ -70,45 +71,47 @@ export default function JoinRequestsView({ businessId, access }: { businessId: s
       if (!response.ok) { setRowError({ id: request.id, key: errorKey(payload.error?.code) }); return; }
       setRequests((current) => (current ?? []).filter((item) => item.id !== request.id));
       toast.show({ message: t(locale, decision === "approved" ? "members.requests.approved" : "members.requests.rejected", { person }) });
-      requestAnimationFrame(() => headingRef.current?.focus());
+      requestAnimationFrame(() => {
+        const target = headingRef.current ?? document.querySelector("h1");
+        target?.setAttribute("tabindex", "-1");
+        target?.focus();
+      });
     } catch { setRowError({ id: request.id, key: "network" }); } finally { setBusy(null); }
   };
 
   return (
-    <div className={s.page}>
+    <div className="lh-page">
       <PageHeader title={title} description={description} />
       {loadError ? (
         <ErrorState title={t(locale, "members.requests.listTitle")} body={t(locale, `members.requests.errors.${loadError}`)} retry={{ label: t(locale, "members.requests.retry"), onClick: () => { setLoadError(null); void load(); } }} />
-      ) : requests === null ? <LoadingState label={t(locale, "members.requests.listTitle")} /> : (
+      ) : requests === null ? <LoadingState label={t(locale, "members.requests.listTitle")} /> : requests.length === 0 ? (
+        <EmptyState title={t(locale, "members.requests.emptyTitle")} body={t(locale, "members.requests.empty")} action={<ButtonLink href={hrefFor(`/business/${businessId}/settings/members`)}>{t(locale, "members.requests.emptyLink")}</ButtonLink>} />
+      ) : (
         <section className="lh-card" aria-labelledby="requests-title">
-          <div className={s.section}>
-            <h2 id="requests-title" tabIndex={-1} ref={headingRef}>{t(locale, "members.requests.listTitle")}</h2>
-            {requests.length === 0 ? (
-              <EmptyState title={t(locale, "members.requests.emptyTitle")} body={t(locale, "members.requests.empty")} action={<ButtonLink href={hrefFor(`/business/${businessId}/settings/members`)}>{t(locale, "members.requests.emptyLink")}</ButtonLink>} />
-            ) : (
-              <ul className={s.rows} aria-labelledby="requests-title">
-                {requests.map((request) => {
-                  const person = personOf(request);
-                  const inFlight = busy !== null;
-                  return (
-                    <li className={s.row} key={request.id}>
-                      <div className={s.rowMain}>
-                        <p className={s.rowTitle}>{person}</p>
-                        <p className={s.rowMeta}>{t(locale, "members.requests.wants", { role: wantedRole })}</p>
+          <h2 className={s.sectionTitle} id="requests-title" tabIndex={-1} ref={headingRef}>{t(locale, "members.requests.listTitle")}</h2>
+          <Rows labelledBy="requests-title">
+            {requests.map((request) => {
+              const person = personOf(request);
+              const known = Boolean(request.requesterEmail);
+              return (
+                <Row
+                  key={request.id}
+                  title={person}
+                  detail={t(locale, "members.requests.wants", { role: wantedRole })}
+                  below={(
+                    <>
+                      {known ? null : <p className={s.hint}>{t(locale, "members.requests.unknownHint")}</p>}
+                      {rowError?.id === request.id ? <Notice tone="error">{t(locale, `members.requests.errors.${rowError.key}`)}</Notice> : null}
+                      <div className="lh-row-actions">
+                        <Button variant={known ? "primary" : "secondary"} aria-label={t(locale, "members.requests.approveFor", { person })} busy={busy === request.id} disabled={busy !== null} onClick={() => void review(request, "approved")}>{t(locale, "members.requests.approve")}</Button>
+                        <Button aria-label={t(locale, "members.requests.rejectFor", { person })} disabled={busy !== null} onClick={() => void review(request, "rejected")}>{t(locale, "members.requests.reject")}</Button>
                       </div>
-                      <div className={s.errorSlot}>
-                        {rowError?.id === request.id ? <Notice tone="error">{t(locale, `members.requests.errors.${rowError.key}`)}</Notice> : null}
-                        <div className="lh-row-actions">
-                          <Button variant="primary" aria-label={t(locale, "members.requests.approveFor", { person })} busy={busy === request.id} disabled={inFlight} onClick={() => void review(request, "approved")}>{t(locale, "members.requests.approve")}</Button>
-                          <Button aria-label={t(locale, "members.requests.rejectFor", { person })} disabled={inFlight} onClick={() => void review(request, "rejected")}>{t(locale, "members.requests.reject")}</Button>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                    </>
+                  )}
+                />
+              );
+            })}
+          </Rows>
         </section>
       )}
     </div>

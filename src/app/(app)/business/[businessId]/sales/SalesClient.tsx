@@ -6,14 +6,13 @@ import { useEffect, useState } from "react";
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import type { InvoiceView } from "@/modules/sales/invoices";
-import { Notice, PageHeader, Tabs } from "@/ui/primitives";
+import { LoadingState, Notice, PageHeader, readDraft, Tabs } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-import compact from "../calendar/compact.module.css";
 import type { ViewerAccess } from "./access-rules";
 import { InvoicesSection } from "./InvoicesSection";
 import { PayoutsSection } from "./PayoutsSection";
-import { callApi } from "./sales-api";
+import { callApi, type Taking } from "./sales-api";
 import styles from "./sales.module.css";
 import { TakingsSection } from "./TakingsSection";
 import { WrittenOffSection } from "./WrittenOffSection";
@@ -27,7 +26,9 @@ export function SalesClient({ businessId, access }: { businessId: string; access
   const pathname = usePathname();
   const copy = messages[locale].sales;
   const requested = searchParams.get("tab");
-  const tab: Tab = TABS.find((key) => key === requested) ?? "invoices";
+  /** Where the page opens when the address does not say: decided once, when it is known what there is. */
+  const [home, setHome] = useState<Tab | null>(null);
+  const tab = TABS.find((key) => key === requested) ?? home;
   const [invoices, setInvoices] = useState<InvoiceView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -46,22 +47,37 @@ export function SalesClient({ businessId, access }: { businessId: string; access
 
   useEffect(() => { void loadInvoices(); }, [businessId]);
 
+  // A shop that only records its takings opens on them; anybody else, on the invoices.
+  useEffect(() => {
+    if (tab || !(loaded || loadFailed)) return undefined;
+    if (loadFailed || invoices.length > 0 || readDraft(`sales-invoice:${businessId}`)) { setHome("invoices"); return undefined; }
+    let current = true;
+    void callApi<Taking[]>(`/api/businesses/${businessId}/sales/takings`).then((result) => {
+      if (current) setHome(result.ok && result.data.some((taking) => !taking.voidedAt) ? "takings" : "invoices");
+    });
+    return () => { current = false; };
+  }, [tab, loaded, loadFailed, invoices, businessId]);
+
   const changeTab = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (next === "invoices") params.delete("tab"); else params.set("tab", next);
+    params.set("tab", next);
+    params.delete("q");
     router.replace(withLocale(pathname, params, locale), { scroll: false });
   };
 
   const shared = { copy, locale, businessId, canEdit, onForbidden: () => setForbidden(true) };
 
+  const tabs = TABS.filter((key) => key !== "writtenOff" || requested === "writtenOff" || invoices.some((invoice) => invoice.writtenOffOn));
+
   return (
-    <div className={compact.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} />
       {!canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
-      <Tabs label={copy.tabsLabel} tabs={TABS.map((key) => ({ id: key, label: copy.tabs[key] }))} value={tab} onChange={changeTab} />
-      <div role="tabpanel" id="sales-panel" aria-labelledby={`tab-${tab}`} tabIndex={0} className={styles.panel}>
+      <Tabs label={copy.tabsLabel} tabs={tabs.map((key) => ({ id: key, label: copy.tabs[key] }))} value={tab ?? "invoices"} onChange={changeTab} />
+      <div role="tabpanel" id="sales-panel" aria-labelledby={`tab-${tab ?? "invoices"}`} tabIndex={0} className={styles.panel}>
+        {tab === null && <LoadingState label={copy.loading} />}
         {tab === "invoices" && <InvoicesSection {...shared} invoices={invoices} loaded={loaded} loadFailed={loadFailed} onRetry={() => void loadInvoices()} hrefFor={hrefFor} onChanged={loadInvoices} />}
-        {tab === "takings" && <TakingsSection {...shared} />}
+        {tab === "takings" && <TakingsSection {...shared} owed={invoices.some((invoice) => invoice.outstandingPence > 0)} />}
         {tab === "payouts" && <PayoutsSection {...shared} />}
         {tab === "writtenOff" && <WrittenOffSection copy={copy} locale={locale} businessId={businessId} invoices={invoices} loaded={loaded} loadFailed={loadFailed} onRetry={() => void loadInvoices()} hrefFor={hrefFor} />}
       </div>

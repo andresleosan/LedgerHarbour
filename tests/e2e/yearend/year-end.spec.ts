@@ -5,6 +5,7 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
+import { expectedLines, type CloseCheck } from "../helpers/year-end-checks";
 
 // The dev server compiles the pages and routes on first use.
 const firstCompile = { timeout: 90_000 };
@@ -29,49 +30,69 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
   // Only what is left is in sight; every one of the thirteen checks is on the page, as words.
-  const left = page.locator("#checks");
+  const left = page.locator("#checks > .lh-rows-box");
   const settled = page.locator("#checks-done");
   const stock = left.locator("#check-stock_entered");
   await expect(stock).toBeVisible();
-  const checks = page.locator("li[data-checks]");
-  const keys = (await checks.evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.checks!.split(" ")))).flat();
-  expect(new Set(keys).size).toBe(13);
-  expect(await checks.allInnerTexts()).not.toEqual(expect.arrayContaining([expect.stringMatching(/\b[a-z]+(_[a-z]+)+\b/)]));
+  // Checks settled together are one row, under the name of the first.
+  const { checks } = await api<{ checks: CloseCheck[] }>(page, `${base}/year-end/${current.id}`, "GET");
+  expect(new Set(checks.map((check) => check.key)).size).toBe(13);
+  const lines = expectedLines(checks);
+  const rows = page.locator('li[id^="check-"]');
+  const shown = await rows.evaluateAll((items) => items.map((item) => item.id.replace("check-", "")));
+  expect([...shown].sort()).toEqual(lines.all);
+  await settled.locator("summary").click();
+  for (const text of await rows.allInnerTexts()) expect(text).not.toMatch(/\b[a-z]+(_[a-z]+)+\b/);
+  await settled.locator("summary").click();
+  await expect(page.locator("#checks").getByRole("heading", { level: 2, name: `${lines.left.length} things left` })).toBeVisible();
   await expect(stock).toContainText("Count your stock at cost");
-  await expect(stock.getByRole("link", { name: "Enter the stock count" })).toBeVisible();
+  await expect(stock.getByRole("button", { name: "Enter the stock count" })).toBeVisible();
 
   // Function preservation: the buttons of the year-end actions that always render, in the closed sections too.
-  for (const name of ["These lists are right", "Save the count", "Add the asset", "Work out depreciation", "Work out allowances", "I have reviewed the assets", "Save the opening position", "Approve and lock the year"]) {
+  // What is still to be answered opens in its own row.
+  const openPart = async (key: string) => {
+    const button = left.locator(`#check-${key}`).locator("button[aria-expanded]").first();
+    if (await button.getAttribute("aria-expanded") === "false") await button.click();
+  };
+  // Named after the first of the three unpaid checks that is still open.
+  const unpaidKey = lines.left.find((key) => key.startsWith("unpaid_"))!;
+  for (const key of [unpaidKey, "stock_entered"]) await openPart(key);
+  for (const name of ["These lists are right", "Save the count", "Add the asset", "Save the opening position", "Approve and lock the year"]) {
     await expect(page.getByRole("button", { name, exact: true, includeHidden: true }), name).toHaveCount(1);
   }
   // The amounts are the links to how they were worked out: the figures that always exist are all there.
-  for (const key of ["profit", "allowances", "losses", "taxable", "unpaid_owed", "unpaid_owed_to_you", "stock_closing", "cost_of_goods_sold"]) {
+  for (const key of ["profit", "allowances", "losses", "taxable", "unpaid_owed", "unpaid_owed_to_you"]) {
     await expect(page.locator(`a[href*="/explain/yearend.${key}?"]`), key).toHaveCount(1);
   }
 
   // A mistyped amount is a message at the field, and the button was never disabled to say so.
   // An open check opens the section where it is answered.
+  await stock.getByRole("button", { name: "Enter the stock count" }).click();
   await expect(page.getByRole("button", { name: "Save the count" })).toBeHidden();
-  await stock.getByRole("link", { name: "Enter the stock count" }).click();
+  await stock.getByRole("button", { name: "Enter the stock count" }).click();
   await page.getByRole("button", { name: "Save the count" }).click();
   await expect(page.getByText("Enter an amount, for example 1250.50.")).toBeVisible();
-  await page.getByLabel("Stock on the last day, at cost (GBP)").fill("600.00");
+  await page.getByLabel(`What was your stock worth on 31 Dec ${year}, at what it cost you?`).fill("600.00");
   await page.getByRole("button", { name: "Save the count" }).click();
   await expectToast(page, "Stock count saved.");
   await expect(page.locator("#stock dl > div").filter({ hasText: "Closing stock" })).toContainText("£600.00");
+  for (const key of ["stock_closing", "cost_of_goods_sold"]) await expect(page.locator(`a[href*="/explain/yearend.${key}?"]`), key).toHaveCount(1);
   await expect(stock).toHaveCount(0);
   await expect(settled.locator("#check-stock_entered")).toContainText("Done");
 
-  // With something left and no note about it, the year cannot be approved and the page says why.
+  // With something left and no note about it, the button says why and leads to the notes: nothing is approved.
   const approve = page.getByRole("button", { name: "Approve and lock the year" });
-  await expect(approve).toBeDisabled();
-  await expect(approve).toHaveAccessibleDescription(/^Not yet: /);
+  const pending = await left.locator('li[id^="check-"]').count();
+  // Of the two things left, the lists of what is unpaid.
+  expect(pending).toBe(1);
+  await approve.click();
+  await expect(page.locator("#approve")).toContainText("1 thing left. Do it, or leave a note.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // A note on each thing left opens the way.
-  await page.locator("#notes > summary").click();
   const written = page.locator("#notes textarea");
-  await expect(written).toHaveCount(await left.locator("li[data-checks]").count());
+  await expect(written).toHaveCount(pending);
+  await expect(written.first()).toBeFocused();
   for (const note of await written.all()) await note.fill("Left open on purpose in a test.");
-  await expect(approve).toBeEnabled();
 
   // Without the notes the server refuses, and the year stays unlocked. The real refusal is read through the API;
   // the page answers its own click with the same 409 inside the page, so the expected refusal is not a browser network error.
@@ -98,8 +119,9 @@ test("the owner answers the stock question, sees the checklist and cannot approv
 
   // N2: "These lists are right" closes the customers check as well as the suppliers and lists checks.
   // The three are one thing to do, because one confirmation settles them.
-  const lists = left.locator('li[data-checks~="unpaid_customers_confirmed"]');
-  await lists.getByRole("link", { name: "Check the lists" }).click();
+  const lists = left.locator(`#check-${unpaidKey}`);
+  await expect(lists.getByRole("button", { name: "Check the lists" })).toBeVisible();
+  await openPart(unpaidKey);
   await page.getByRole("button", { name: "These lists are right" }).click();
   await expectToast(page, "Unpaid lists confirmed.");
   await expect(lists).toHaveCount(0);
@@ -111,8 +133,9 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(page.getByRole("button", { name: "Record the sale", includeHidden: true })).toHaveCount(0);
   await api(page, `${base}/year-end/${current.id}`, "POST", { action: "create_asset", asset: { description: "Invented oven", acquiredOn: `${year}-03-01`, costPence: 120000, depreciationRatePercent: 20, privateUsePercent: 0, isCar: false } });
   await page.reload();
+  await left.locator("#check-assets_reviewed").locator("button[aria-expanded]").first().click(firstCompile);
   await expect(page.getByRole("button", { name: "Record the sale", includeHidden: true })).toHaveCount(1, firstCompile);
-  await page.locator("#assets > details > summary").click();
+  for (const name of ["I have reviewed the assets", "Work out depreciation", "Work out allowances"]) await expect(page.getByRole("button", { name, exact: true, includeHidden: true }), name).toHaveCount(1);
   await expect(page.locator('#assets a[href*="/explain/yearend.asset_book_value?"]')).toBeVisible();
 
   await runUiGates(page, 390, { wholePage: true });
@@ -139,7 +162,10 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
   const picker = page.getByLabel("Year", { exact: true });
-  await expect(picker).toHaveValue(current.id);
+  // The last year that is over comes first: it is the one there is to close.
+  await expect(picker).toHaveValue(earlier.id, firstCompile);
+  await picker.selectOption(current.id);
+  await expect(page.locator("#checks-title")).toBeVisible();
   await picker.selectOption(earlier.id);
   // While the other year loads the heading and the picker stay in the page.
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible();
@@ -157,8 +183,10 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await api(page, `${base}/year-end/${current.id}`, "POST", { action: "approve", notes });
 
   await page.reload();
-  await expect(page.getByText("Approved and locked on")).toBeVisible(firstCompile);
-  await expect(page.getByText("This year is approved and locked.")).toBeVisible();
+  await expect(picker).toHaveValue(earlier.id, firstCompile);
+  await picker.selectOption(current.id);
+  await expect(page.getByText(/^Year closed on /)).toBeVisible(firstCompile);
+  await expect(page.locator("header .lh-badge, .lh-page .lh-badge").filter({ hasText: /^Approved$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve and lock the year" })).toHaveCount(0);
   // The count is in a closed section.
   const saveCount = page.getByRole("button", { name: "Save the count", includeHidden: true });
@@ -167,6 +195,7 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await expect(page.getByText(/^[0-9a-f]{12}$/)).toBeVisible();
 
   // Reopening asks for a reason, then asks again in a dialog.
+  await page.locator("#approve summary").filter({ hasText: "Reopen the year" }).click();
   await page.getByRole("button", { name: "Reopen the year" }).click();
   await expect(page.getByText("Write a short reason.")).toBeVisible();
   await page.getByLabel("Reason").fill("The accountant found a missing invoice.");
@@ -178,5 +207,8 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await page.getByRole("button", { name: "Reopen the year" }).click();
   await page.getByRole("dialog", { name: /^Reopen/ }).getByRole("button", { name: "Reopen the year" }).click();
   await expectToast(page, "Year reopened.");
+  // The count is a thing to do again: it is in its row.
+  const stock = page.locator("#check-stock_entered");
+  await stock.locator("button[aria-expanded]").first().click();
   await expect(saveCount).toBeEnabled();
 });

@@ -1,12 +1,19 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 export interface TabsProps { label: string; tabs: Array<{ id: string; label: string }>; value: string; onChange(id: string): void }
 
 /** Tabs inside a page. The panel is the caller's, with role="tabpanel" and aria-labelledby={`tab-${id}`}. */
 export function Tabs({ label, tabs, value, onChange }: TabsProps) {
   const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = list.current;
+    const current = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !current || row.scrollWidth <= row.clientWidth) return;
+    // By rectangles: the row is not positioned, so offsetLeft would count from further out.
+    row.scrollLeft += current.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - current.offsetWidth) / 2;
+  }, [value]);
   const move = (index: number) => {
     const next = tabs[(index + tabs.length) % tabs.length];
     onChange(next.id);

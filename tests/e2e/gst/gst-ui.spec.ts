@@ -134,6 +134,15 @@ async function openCorrections(page: Page) {
 async function openCorrectionForm(page: Page) {
   await openCorrections(page);
   await page.locator("#gst-corrections details details > summary").click();
+  // The finished returns are offered by name; the dates are for any other period.
+  await page.locator("#gst-corrections form select").first().selectOption("other");
+}
+/** On a phone the boxes are a closed row under the figure they add up to. */
+async function openBoxes(page: Page) {
+  const boxes = page.locator("#gst-boxes > details");
+  if (await boxes.getAttribute("open") === null) await boxes.locator("summary").first().click();
+  await expect(boxes).toHaveAttribute("open", "");
+  await expect(boxes.getByRole("row").filter({ hasText: /^8\. |Box 6 less box 7|Casilla 6 menos/ }).first()).toBeVisible();
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -155,7 +164,9 @@ test.beforeAll(async ({ browser }) => {
   await signIn(viewerPage, email);
   await viewerPage.goto(`${link.pathname}${link.search}`);
   await viewerPage.getByRole("button", { name: "Accept" }).click();
-  await expect(viewerPage.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 90_000 });
+  // Accepting opens the business.
+  await expect(viewerPage).toHaveURL(new RegExp(`/business/${ids.A}\\?`), { timeout: 90_000 });
+  await expect(viewerPage.locator("#main h1")).toBeAttached({ timeout: 90_000 });
   viewerState = JSON.stringify(await viewerContext.storageState());
   await Promise.all([owner.context.close(), viewerContext.close()]);
 });
@@ -169,6 +180,7 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("GST return");
     expect(await page.title()).toMatch(/^GST return/);
 
+    await openBoxes(page);
     if (name === "412") {
       await expectNoOverflow(page, viewport.width);
     } else {
@@ -186,6 +198,7 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
       await runUiGates(page, viewport.width, { wholePage: true });
       await page.getByText("Show what the books hold for this period").click();
       await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible();
+      await openBoxes(page);
       await runUiGates(page, viewport.width, { wholePage: true });
     } else {
       await openGst(page, ids.empty);
@@ -202,6 +215,7 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
   await expect(page.getByRole("heading", { name: "Las ocho casillas" })).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Declaración de GST");
   expect(await page.title()).toMatch(/^Declaración de GST/);
+  await openBoxes(page);
   await runUiGates(page, 390, { locale: "es", wholePage: true });
   await openCorrectionForm(page);
   await page.getByRole("button", { name: "Añadir corrección" }).click();
@@ -210,28 +224,34 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
   await context.close();
 });
 
-test("figures: nine amounts that explain themselves, one state, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser, diagnostics }) => {
+test("figures: eleven amounts that explain themselves, one state, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser, diagnostics }) => {
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const requests: string[] = [];
   page.on("request", (request) => { if (isReturnsGet(request)) requests.push(request.url()); });
   const current = await openGst(page, ids.A);
   await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible(firstCompile);
 
-  // Nine amounts are links to how they were worked out: the settlement and boxes 1 to 8, each at least 44 px high.
+  // The settlement, its two halves (boxes 6 and 7) and the eight boxes are links to how they were worked out, each at least 44 px high.
+  await openBoxes(page);
   const links = page.locator('a[href*="/explain/gst."]');
-  await expect(links).toHaveCount(9);
+  await expect(links).toHaveCount(11);
   const hrefs = await links.evaluateAll((anchors) => anchors.map((anchor) => decodeURIComponent((anchor as HTMLAnchorElement).getAttribute("href") ?? "")));
   for (const key of ["gst.settlement", ...[1, 2, 3, 4, 5, 6, 7, 8].map((box) => `gst.box.${box}`)]) expect(hrefs.some((href) => href.includes(`/explain/${key}`)), key).toBe(true);
   for (const box of await links.all()) expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
 
-  // One state for the period. The two checks on lines with no category are settled on one screen, so they count as one thing.
+  // One state for the period. The seed's categories are not linked, so the money with no category is not settled where the
+  // lines are: they are two things, each with its own page.
   const blockers = current.checks.blockers;
-  const left = new Set(blockers.map((blocker) => (blocker.key === "tray_not_empty" ? "uncoded_lines" : blocker.key))).size;
-  const badge = left === 0 ? "Ready" : left === 1 ? "1 thing left" : `${left} things left`;
-  await expect(page.locator(".lh-badge").filter({ hasText: badge })).toBeVisible();
+  const left = new Set(blockers.map((blocker) => blocker.key)).size;
+  const ended = current.period.to < localToday();
+  const card = page.locator('section[aria-labelledby="gst-period-title"]');
+  // "Ready" is only for a period that is over and has nothing left; until then the figure is "so far".
+  await expect(card.locator(".lh-badge").filter({ hasText: "Ready" })).toHaveCount(ended && left === 0 ? 1 : 0);
+  if (!ended || left > 0) await expect(card.getByText(/^So far /).first()).toBeVisible();
+  if (ended && left > 0) await expect(card.getByText(left === 1 ? "It can change: 1 thing left." : `It can change: ${left} things left.`)).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(left);
   // The state comes before the boxes.
-  const state = (await page.locator(".lh-badge").filter({ hasText: badge }).boundingBox())!;
-  expect(state.y).toBeLessThan((await page.getByRole("heading", { name: "The eight boxes" }).boundingBox())!.y);
+  expect((await card.boundingBox())!.y).toBeLessThan((await page.getByRole("heading", { name: "The eight boxes" }).boundingBox())!.y);
 
   // Boxes 3 and 8 are worked out from other boxes: they say so and do not claim "0 entries".
   const box3 = page.getByRole("row").filter({ hasText: "Box 1 less box 2" });
@@ -241,11 +261,16 @@ test("figures: nine amounts that explain themselves, one state, derived boxes, o
   await expect(box3).not.toContainText("0 entries");
   await expect(box8).not.toContainText("0 entries");
 
-  // The sentence of the uncategorised-lines blocker is shown once (the label), not again as its detail.
+  // Lines with no category are one row that says how many and goes to them, not also the sentence of the check.
   const uncoded = blockers.some((blocker) => blocker.key === "uncoded_lines");
-  await expect(page.getByText("Some money in this period has no category yet.", { exact: true })).toHaveCount(uncoded ? 1 : 0);
-  if (blockers.some((blocker) => blocker.key === "bank_not_reconciled")) await expect(page.getByRole("link", { name: "Open Accounts and statements" })).toBeVisible();
-  if (uncoded) await expect(page.getByRole("link", { name: "Open To review" }).first()).toBeVisible();
+  const tray = blockers.some((blocker) => blocker.key === "tray_not_empty");
+  await expect(page.getByText("Some money in this period has no category yet.", { exact: true })).toHaveCount(0);
+  expect(uncoded).toBe(true);
+  await expect(card.getByRole("link", { name: /^\d+ categories from your accountant's workbook are not linked, so some money is missing here$/ })).toHaveAttribute("href", /\/settings\/chart\?/);
+  if (blockers.some((blocker) => blocker.key === "bank_not_reconciled")) await expect(card.getByRole("link", { name: "A bank account does not match its statement yet." })).toHaveAttribute("href", /\/bank\?/);
+  // The seed leaves three statement lines in this quarter.
+  expect(tray).toBe(true);
+  await expect(card.getByRole("link", { name: /^\d+ bank lines? needs? a category$/ })).toHaveAttribute("href", /\/movements\/review\?/);
 
   // The period that has not ended: the next period is off and says why.
   await expect(page.getByRole("button", { name: "Next period" })).toBeDisabled();
@@ -255,7 +280,7 @@ test("figures: nine amounts that explain themselves, one state, derived boxes, o
   const earlier = previousPeriod(current.period);
   requests.length = 0;
   await page.goto(gstUrl(ids.A, `&from=${earlier.from}&to=${earlier.to}`), { timeout: 90_000 });
-  await expect(page.getByText(formatDateRange(earlier.from, earlier.to, "en"))).toBeVisible(firstCompile);
+  await expect(page.locator("#gst-period-title")).toHaveText(formatDateRange(earlier.from, earlier.to, "en"), firstCompile);
   expect(requests.some((url) => url.includes(`from=${earlier.from}`) && url.includes(`to=${earlier.to}`))).toBe(true);
   await expect(page.getByRole("button", { name: "Next period" })).toBeEnabled();
 
@@ -263,11 +288,11 @@ test("figures: nine amounts that explain themselves, one state, derived boxes, o
   const before = previousPeriod(earlier);
   await page.getByRole("button", { name: "Previous period" }).click();
   await expect(page).toHaveURL(new RegExp(`from=${before.from}&to=${before.to}|to=${before.to}&from=${before.from}`));
-  await expect(page.getByText(formatDateRange(before.from, before.to, "en"))).toBeVisible();
+  await expect(page.locator("#gst-period-title")).toHaveText(formatDateRange(before.from, before.to, "en"));
   // The arrows are off while it loads: the keyboard is back on the one that was pressed.
   await expect(page.getByRole("button", { name: "Previous period" })).toBeFocused();
   await page.reload();
-  await expect(page.getByText(formatDateRange(before.from, before.to, "en"))).toBeVisible(firstCompile);
+  await expect(page.locator("#gst-period-title")).toHaveText(formatDateRange(before.from, before.to, "en"), firstCompile);
   expect(new URL(page.url()).searchParams.get("locale")).toBe("en");
 
   // Into a period with no rates in the app the arrows go away, and out of it they come back: the keyboard is never left nowhere.
@@ -281,7 +306,7 @@ test("figures: nine amounts that explain themselves, one state, derived boxes, o
 
   // The links to other pages leave the period behind: checked on the current period opened by its dates, where the seed leaves lines to fix.
   await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 90_000 });
-  const outward = page.getByRole("link", { name: /Open (To review|Accounts and statements)/ });
+  const outward = page.locator('section[aria-labelledby="gst-period-title"] li a[href]');
   await expect(outward.first()).toBeVisible(firstCompile);
   for (const href of await outward.evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))) expect(href).not.toMatch(/from=|to=/);
   await context.close();
@@ -297,6 +322,8 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
   const posts: Array<Record<string, unknown>> = [];
   page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/gst/corrections")) posts.push(request.postDataJSON() as Record<string, unknown>); });
   const fillPeriod = async (to = earlier.to) => {
+    // After a save the form is back on the latest finished return.
+    await page.getByLabel("Which return was wrong?").selectOption("other");
     await page.getByLabel("Period start").fill(earlier.from);
     await page.getByLabel("Period end").fill(to);
   };

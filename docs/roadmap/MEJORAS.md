@@ -32,3 +32,6 @@ Repasada el 2026-12-19: las dos carreras al colocar una línea (dos pestañas en
 - [LH-098] Impuesto o cotizaciones pagados y archivados antes de añadir la nómina no se proponen como su pago, y si la nómina se corrige a menos, lo pagado de más no avisa · 2026-12-25
 - [LH-098] Un bien cuya factura se anuló con el año ya aprobado no vuelve al registro si se aprueba otra vez con fecha del año abierto · 2026-12-25
 - [LH-098] «Es un préstamo» no se ofrece al clasificar la cuota, y el paquete del contable se contradice en algunos detalles · hallazgos 8 y 10 de `revision-duenio.md` · 2026-12-25
+- [LH-099] Lo que pide cambios de servidor para que las pantallas nuevas digan más (enlazar categorías ya usadas, cobros en efectivo, avisos por correo y demás) · lista en `docs/roadmap/work/LH-099/SERVIDOR.md` · 2026-12-29
+- [LH-099] En un caso raro, como una corrección de GST, el enlace del libro mayor lleva a una revisión de movimientos vacía · `ledger/LedgerClient.tsx` · 2026-12-29
+- [LH-099] Nadie mide que el aviso quede por encima de la barra del móvil dentro de un negocio · 2026-12-29

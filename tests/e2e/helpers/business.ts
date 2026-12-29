@@ -11,7 +11,7 @@ export async function createApprovedBusiness(browser: DiagnosticBrowser, page: P
   const [created] = await Promise.all([
     // The first request of a run waits for the dev server to compile the route; 15 s is not enough on a loaded machine.
     page.waitForResponse((response) => new URL(response.url()).pathname === "/api/businesses" && response.request().method() === "POST", { timeout: 90_000 }),
-    page.getByRole("button", { name: "Submit request" }).click(),
+    page.getByRole("button", { name: "Send", exact: true }).click(),
   ]);
   const businessId = ((await created.json()) as { id?: string }).id;
   expect(businessId).toBeTruthy();

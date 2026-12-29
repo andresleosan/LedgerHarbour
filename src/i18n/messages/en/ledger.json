@@ -39,17 +39,16 @@
       "empty": "Choose other dates, or add movements first.",
       "loadErrorTitle": "The balances could not be loaded",
       "loadError": "We could not load the balances.",
-      "sort": "Sort these",
       "category": "Category",
       "start": "At the start",
-      "moved": "Money moved",
-      "end": "At the end"
+      "moved": "Change",
+      "end": "At the end",
+      "total": "Total",
+      "totalSoFar": "Total so far"
     },
     "unmapped": {
-      "title": "{count} headings from your accountant's workbook are not linked to a category yet",
-      "show": "Show the {count} headings",
-      "hint": "Link each heading to a category so your figures land in the right place.",
-      "link": "Link headings to categories"
+      "title": "{count} categories from your accountant's workbook are not linked yet",
+      "link": "Link categories"
     },
     "common": {
       "choose": "Choose a category",
@@ -68,13 +67,15 @@
     },
     "move": {
       "title": "Move an amount from one category to another",
-      "description": "Use this when something was put under the wrong category.",
+      "description": "Use this when something was put under the wrong category. To undo it, move the same amount back.",
       "from": "Move from",
       "to": "Move to",
       "sameCategory": "Choose two different categories.",
       "submit": "Move amount",
       "saving": "Saving...",
-      "success": "Done. The amount was moved."
+      "success": "Done. The amount was moved.",
+      "fromRequired": "Choose where the amount comes from.",
+      "toRequired": "Choose where it goes."
     },
     "offBank": {
       "title": "Record something that is not in the bank",
@@ -107,7 +108,12 @@
       "cancel": "Cancel",
       "submit": "Close period",
       "saving": "Saving...",
-      "success": "Done. That period is now closed."
+      "success": "Done. That period is now closed.",
+      "reasons": {
+        "month": "Month closed",
+        "gst_period": "GST period closed",
+        "year": "Year closed"
+      }
     },
     "unlock": {
       "title": "Reopen a closed period",
@@ -116,44 +122,47 @@
       "submit": "Reopen period",
       "confirm": "Reopen this period? Entries will be possible in it again.",
       "saving": "Saving...",
-      "success": "Done. That period is open again.",
+      "success": "Done. Anything that was closed between those dates is open again.",
       "forbidden": "Only the owner of the business can reopen a period."
     }
   },
   "chart": {
     "brand": "LedgerHarbour",
     "eyebrow": "Settings",
-    "title": "Book categories",
-    "description": "Your books add everything up into categories such as Sales or Motor costs. Connect each heading of your accountant's workbook to one, rename them, or add your own.",
+    "title": "Where categories add up",
+    "description": "You only need this if the app says a category is not linked.",
     "back": "Your books",
     "loading": "Loading your categories…",
     "loadError": "We could not load your categories.",
     "headings": {
-      "title": "Link your workbook headings",
-      "description": "Choose the category each heading adds up into. Your choice is saved as soon as you make it.",
+      "title": "Link your categories",
+      "description": "Choose the line of your accounts each one goes to. It is saved as you choose.",
       "label": "Category for {heading}",
       "notLinked": "Not linked",
       "linked": "Linked",
       "none": "Not linked",
       "saved": "{heading} now adds up into {category}.",
       "cleared": "{heading} is no longer linked.",
-      "summary": "{count} of {total} headings are not linked yet.",
-      "allConnected": "Every heading is linked.",
-      "emptyTitle": "No headings to link yet",
-      "emptyLink": "Your accountant's workbook"
+      "summary": "{count} of {total} categories are not linked yet.",
+      "allConnected": "Every category is linked.",
+      "emptyTitle": "No categories to link yet",
+      "emptyLink": "Your accountant's workbook",
+      "consequence": "Money in a category that is not linked is left out of your profit.",
+      "linkedCount": "Linked ({count})",
+      "suggested": "Suggested: {category}",
+      "linkSuggested": "Link the {count} suggested",
+      "linkedMany": "{count} categories linked."
     },
     "list": {
-      "title": "Categories",
+      "title": "The lines of your accounts",
       "own": "Your own",
-      "standard": "Standard",
       "inactive": "Not in use",
       "rename": "Rename",
       "renameLabel": "New name for {name}",
       "save": "Save",
       "cancel": "Cancel",
       "renamed": "Renamed to {name}.",
-      "groupCount": "{group} ({count})",
-      "renameFor": "Rename {name}"
+      "groupCount": "{group} ({count})"
     },
     "add": {
       "title": "Add your own category",

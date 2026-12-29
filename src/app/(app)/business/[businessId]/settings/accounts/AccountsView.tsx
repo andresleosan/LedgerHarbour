@@ -10,12 +10,12 @@ import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service
 import type { AccountSheet } from "@/modules/workbook/template-profile";
 import { formatDateRange, formatMoney } from "@/ui/format";
 import { humanLabel } from "@/ui/labels/human-label";
-import { AmountInput, Badge, Button, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Row, RowMore, Rows, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { yearHolding } from "@/ui/start-books/start-books";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
 import type { PageAccess } from "../_lib/page-access";
-import { RowMore } from "../_lib/RowMore";
 import s from "../_lib/settings.module.css";
 
 type Copy = typeof messages.en.moneySettings;
@@ -62,6 +62,9 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const [accounts, setAccounts] = useState<ListedAccount[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [yearForm, setYearForm] = useState<Dates>(calendarYear);
+  /** The proposed year comes from the business profile, not from a guess. */
+  const [fromProfile, setFromProfile] = useState(false);
+  const [otherDates, setOtherDates] = useState(false);
   const [editingYear, setEditingYear] = useState<(Dates & { id: string }) | null>(null);
   const [yearError, setYearError] = useState<{ key: string; message: string } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -69,6 +72,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const [rowErrors, setRowErrors] = useState<Record<string, { place: RowErrorPlace; message: string }>>({});
   const [newAccount, setNewAccount] = useState<{ name: string; kind: MoneyAccountKind; sheetName: string | null }>({ name: "", kind: "bank", sheetName: null });
   const [adding, setAdding] = useState(false);
+  const [pickingSheet, setPickingSheet] = useState(false);
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [addError, setAddError] = useState<{ place: "name" | "action"; message: string } | null>(null);
 
@@ -79,7 +83,12 @@ export default function AccountsView({ businessId, access }: { businessId: strin
 
   const load = async () => {
     try {
-      const [yearsResponse, templateResponse] = await Promise.all([fetch(`${api}/financial-years`), fetch(`${api}/template`)]);
+      const [yearsResponse, templateResponse, yearEnd] = await Promise.all([
+        fetch(`${api}/financial-years`),
+        fetch(`${api}/template`),
+        // Only to propose the year: without it the page goes on.
+        fetch(`${api}/profile`).then(async (response) => (response.ok ? (await response.json() as { profile: { yearEnd: { month: number; day: number } } }).profile.yearEnd : null)).catch(() => null),
+      ]);
       if (!yearsResponse.ok || !templateResponse.ok) throw new Error();
       const loadedYears = await yearsResponse.json() as FinancialYear[];
       const open = loadedYears.find((year) => year.status === "open");
@@ -90,7 +99,9 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       setSheets(template?.sheets ?? null);
       setAccounts(await accountsResponse.json() as ListedAccount[]);
       const latest = loadedYears[loadedYears.length - 1];
-      setYearForm(latest ? nextYearDates(latest) : calendarYear());
+      setYearForm(latest ? nextYearDates(latest) : yearEnd ? yearHolding(isoDay(new Date()), yearEnd) : calendarYear());
+      setFromProfile(!latest && yearEnd !== null);
+      setOtherDates(false);
       setLoadError(null);
       setLoaded(true);
     } catch {
@@ -132,6 +143,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       toast.show({ message: done });
       if (action === "dates" && scope !== "new") focusLater(`year-${scope}-change`);
     } else {
+      if (scope === "new") setOtherDates(true);
       setYearError({ key: scope, message: result.message });
     }
     setBusy(null);
@@ -173,49 +185,45 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   };
 
   const renderYear = (year: FinancialYear) => {
+    const name = formatDateRange(year.startDate, year.endDate, locale);
     const editing = editingYear?.id === year.id;
     const failed = yearError?.key === year.id;
     const rowBusy = scopeBusy(year.id);
     const changeId = `year-${year.id}-change`;
     const cancel = () => { setEditingYear(null); setYearError(null); focusLater(changeId); };
     return (
-      <li className={`${s.row} ${s.rowInline}`} key={year.id}>
-        <div className={s.rowMain}>
-          <p className={s.rowTitle}>{formatDateRange(year.startDate, year.endDate, locale)}</p>
-          <Badge tone={year.status === "open" ? "positive" : "neutral"}>{year.status === "open" ? copy.open : copy.closed}</Badge>
-        </div>
-        {!readOnly && !editing ? (
-          <div>
-            <RowMore
-              id={changeId}
-              disabled={rowBusy}
-              label={fill(copy.moreForYear, { name: formatDateRange(year.startDate, year.endDate, locale) })}
-              title={formatDateRange(year.startDate, year.endDate, locale)}
-              more={copy.more}
-              actions={[
-                { label: copy.changeDates, onSelect: () => { setEditingYear({ id: year.id, startDate: year.startDate, endDate: year.endDate }); setYearError(null); } },
-                ...(year.status === "open" ? [{ label: copy.closeYear, onSelect: () => void setStatus(year, "closed") }] : []),
-                ...(year.status === "closed" && !openYear ? [{ label: copy.reopenYear, onSelect: () => void setStatus(year, "open") }] : []),
-              ]}
-            />
-          </div>
-        ) : null}
-        {editing ? renderDates(year.id, editingYear, (dates) => setEditingYear({ ...dates, id: year.id }), cancel) : null}
-        {failed && !editing ? <div className={s.rowForm}><Notice tone="error">{yearError?.message}</Notice></div> : null}
-      </li>
+      <Row
+        key={year.id}
+        title={name}
+        badge={year.status === "closed" ? <Badge tone="neutral">{copy.closed}</Badge> : undefined}
+        action={!readOnly && !editing ? (
+          <RowMore
+            id={changeId}
+            disabled={rowBusy}
+            name={name}
+            actions={[
+              { label: copy.changeDates, onSelect: () => { setEditingYear({ id: year.id, startDate: year.startDate, endDate: year.endDate }); setYearError(null); } },
+              ...(year.status === "open" ? [{ label: copy.closeYear, onSelect: () => void setStatus(year, "closed") }] : []),
+              ...(year.status === "closed" && !openYear ? [{ label: copy.reopenYear, onSelect: () => void setStatus(year, "open") }] : []),
+            ]}
+          />
+        ) : undefined}
+        below={editing ? renderDates(year.id, editingYear, (dates) => setEditingYear({ ...dates, id: year.id }), cancel)
+          : failed ? <Notice tone="error">{yearError?.message}</Notice> : undefined}
+      />
     );
   };
 
   const setRowError = (id: string, place: RowErrorPlace, message: string) => setRowErrors((current) => ({ ...current, [id]: { place, message } }));
   const clearRowError = (id: string) => setRowErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
 
-  const saveAccount = async (account: MoneyAccountWithOpening, change: Record<string, unknown>, action: string, place: RowErrorPlace, done: string) => {
+  const saveAccount = async (account: MoneyAccountWithOpening, change: Record<string, unknown>, action: string, place: RowErrorPlace, done: string, undo?: () => void) => {
     setBusy(`${account.id}:${action}`); clearRowError(account.id);
     const result = await send<MoneyAccount & { openingBalance?: string }>(`${api}/money-accounts/${account.id}`, "PATCH", change);
     setBusy(null);
     if (!result.ok) { setRowError(account.id, place, result.message); return false; }
     setAccounts((current) => current.map((item) => item.id === result.data.id ? { ...item, ...result.data } : item));
-    toast.show({ message: done });
+    toast.show({ message: done, ...(undo ? { action: { label: messages[locale].ui.common.undo, run: undo } } : {}) });
     return true;
   };
 
@@ -237,8 +245,12 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   };
 
   const stopUsing = async (account: MoneyAccountWithOpening) => {
-    const agreed = await confirm({ title: fill(copy.confirmStopTitle, { name: account.name }), body: fill(copy.confirmStopBody, { name: account.name }), confirmLabel: copy.deactivate, cancelLabel: copy.cancel, tone: "default" });
-    if (agreed) await saveAccount(account, { isActive: false }, "active", "action", fill(copy.accountDeactivated, { name: account.name }));
+    // Its sheet can go to another account, so only then is it asked.
+    if (account.sheetName !== null) {
+      const agreed = await confirm({ title: fill(copy.confirmStopTitle, { name: account.name }), body: fill(copy.confirmStopBody, { name: account.name }), confirmLabel: copy.deactivate, cancelLabel: copy.cancel, tone: "default" });
+      if (!agreed) return;
+    }
+    await saveAccount(account, { isActive: false }, "active", "action", fill(copy.accountDeactivated, { name: account.name }), account.sheetName === null ? () => void useAgain(account) : undefined);
   };
 
   const useAgain = (account: MoneyAccountWithOpening) => saveAccount(account, { isActive: true }, "active", "action", fill(copy.accountActivated, { name: account.name }));
@@ -256,6 +268,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     if (result.ok) {
       setNewAccount({ name: "", kind: newAccount.kind, sheetName: null });
       setAdding(false);
+      setPickingSheet(false);
       await load();
       focusLater("account-add");
       toast.show({ message: copy.accountAdded });
@@ -279,6 +292,10 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     const closeEditors = () => { setRenamingId(null); setOpening(null); setSheetId(null); clearRowError(account.id); };
     const cancelOpening = () => { setOpening(null); clearRowError(account.id); focusLater(moreId); };
     const chooseSheet = () => { closeEditors(); setSheetId(account.id); };
+    const editOpening = () => { closeEditors(); setOpening({ id: account.id, amount: account.openingBalance === "0.00" ? "" : account.openingBalance ?? "" }); requestAnimationFrame(() => document.querySelector<HTMLElement>(`#account-${account.id}-opening .lh-amount-input`)?.focus()); };
+    const quiet = !readOnly && !renaming && !openingOpen && !choosingSheet;
+    const offersOpening = quiet && canSetOpening && account.openingBalance === "0.00" && account.isActive;
+    const offersSheet = quiet && canChooseSheet && account.isActive && account.sheetName === null;
     const facts = [
       account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName }),
       account.bankName,
@@ -286,168 +303,187 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       openYear && account.openingBalance !== null ? fill(copy.openingLine, { amount: pounds(account.openingBalance) }) : null,
     ];
     return (
-      <li className={`${s.row} ${s.rowInline}`} key={account.id}>
-        <div className={s.rowMain}>
-          <p className={s.rowTitle}>{account.name}</p>
-          <p className={s.rowFacts}>{facts.filter(Boolean).map((fact) => <span key={fact}>{fact}</span>)}</p>
-          {account.isActive ? null : <Badge tone="neutral">{copy.inactive}</Badge>}
-          {!readOnly && !choosingSheet && canChooseSheet && account.isActive && account.sheetName === null ? <Button aria-label={fill(copy.chooseSheetFor, { name: account.name })} disabled={rowBusy} onClick={chooseSheet}>{copy.chooseSheet}</Button> : null}
-        </div>
-        {!readOnly && !renaming && !openingOpen && !choosingSheet ? (
-          <div>
-            <RowMore
-              id={moreId}
-              disabled={rowBusy}
-              label={fill(copy.moreFor, { name: account.name })}
-              title={account.name}
-              more={copy.more}
-              actions={[
-                { label: copy.rename, onSelect: () => { closeEditors(); setRenamingId(account.id); } },
-                ...(canSetOpening ? [{ label: copy.setOpening, onSelect: () => { closeEditors(); setOpening({ id: account.id, amount: account.openingBalance === "0.00" ? "" : account.openingBalance ?? "" }); requestAnimationFrame(() => document.querySelector<HTMLElement>(`#account-${account.id}-opening .lh-amount-input`)?.focus()); } }] : []),
-                ...(canChooseSheet && account.sheetName !== null ? [{ label: copy.changeSheet, onSelect: chooseSheet }] : []),
-                account.isActive ? { label: copy.deactivate, onSelect: () => void stopUsing(account) } : { label: copy.activate, onSelect: () => void useAgain(account) },
-              ]}
-            />
-          </div>
-        ) : null}
-        {choosingSheet ? (
-          <div className={s.rowForm}>
-            <Field label={fill(copy.chooseSheetFor, { name: account.name })} hint={copy.sheetHint}>
-              {(control) => (
-                // Saved on change; the current sheet and "no sheet" stay in the list, so a wrong pick is undone here.
-                <Select {...control} autoFocus value={account.sheetName ?? ""} disabled={rowBusy} onChange={(event) => void saveAccount(account, { sheetName: event.target.value || null }, "sheet", "action", copy.sheetSet)}>
-                  <option value="">{copy.sheetNone}</option>
-                  {[...new Set([...(account.sheetName === null ? [] : [account.sheetName]), ...freeSheets])].map((name) => <option key={name} value={name}>{name}</option>)}
-                </Select>
-              )}
-            </Field>
-            <div className="lh-actions"><Button variant="primary" onClick={() => { setSheetId(null); focusLater(moreId); }}>{copy.done}</Button></div>
-          </div>
-        ) : null}
-        {renaming ? (
-          <div className={s.rowForm}>
-            <InlineRename
-              label={fill(copy.newName, { name: account.name })}
-              initial={account.name}
-              maxLength={100}
-              busy={busyOn(account.id, "rename")}
-              error={rowError?.place === "rename" ? rowError.message : null}
-              saveLabel={copy.save}
-              cancelLabel={copy.cancel}
-              triggerId={moreId}
-              onSave={(name) => void rename(account, name)}
-              onCancel={() => { setRenamingId(null); clearRowError(account.id); }}
-            />
-          </div>
-        ) : null}
-        {openingOpen ? (
-          <form
-            id={`account-${account.id}-opening`}
-            className={s.rowForm}
-            noValidate
-            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); cancelOpening(); } }}
-            onSubmit={(event) => { event.preventDefault(); void saveOpening(account, opening.amount); }}
-          >
-            <Field label={fill(copy.openingFor, { name: account.name })} hint={copy.openingHint} error={rowError?.place === "opening" ? rowError.message : null}>
-              {(control) => (
-                <AmountInput
-                  {...control}
-                  signed
-                  signLabels={{ positive: copy.openingSign.positive, negative: copy.openingSign.negative, legend: copy.openingSign.legend }}
-                  value={opening.amount}
-                  disabled={busyOn(account.id, "opening")}
-                  onValueChange={(amount) => setOpening({ id: account.id, amount })}
+      <Row
+        key={account.id}
+        title={account.name}
+        detail={facts.filter(Boolean).join(" · ")}
+        badge={account.isActive ? undefined : <Badge tone="neutral">{copy.inactive}</Badge>}
+        action={quiet ? (
+          <RowMore
+            id={moreId}
+            disabled={rowBusy}
+            name={account.name}
+            actions={[
+              { label: copy.rename, onSelect: () => { closeEditors(); setRenamingId(account.id); } },
+              ...(canSetOpening ? [{ label: copy.setOpening, onSelect: editOpening }] : []),
+              ...(canChooseSheet && account.sheetName !== null ? [{ label: copy.changeSheet, onSelect: chooseSheet }] : []),
+              account.isActive ? { label: copy.deactivate, onSelect: () => void stopUsing(account) } : { label: copy.activate, onSelect: () => void useAgain(account) },
+            ]}
+          />
+        ) : undefined}
+        below={renaming || openingOpen || choosingSheet || offersOpening || offersSheet || rowError?.place === "action" ? (
+          <>
+            {offersOpening || offersSheet ? (
+              <div className="lh-row-actions">
+                {offersOpening ? <Button variant="quiet" disabled={rowBusy} onClick={editOpening}>{copy.addOpening}<span className="sr-only">: {account.name}</span></Button> : null}
+                {offersSheet ? <Button variant="quiet" aria-label={fill(copy.chooseSheetFor, { name: account.name })} disabled={rowBusy} onClick={chooseSheet}>{copy.chooseSheet}</Button> : null}
+              </div>
+            ) : null}
+            {choosingSheet ? (
+              <div className={`${s.rowForm} lh-measure`}>
+                <Field label={fill(copy.chooseSheetFor, { name: account.name })} hint={copy.sheetHint}>
+                  {(control) => (
+                    // Saved on change; the current sheet and "no sheet" stay in the list, so a wrong pick is undone here.
+                    <Select {...control} autoFocus value={account.sheetName ?? ""} disabled={rowBusy} onChange={(event) => void saveAccount(account, { sheetName: event.target.value || null }, "sheet", "action", copy.sheetSet)}>
+                      <option value="">{copy.sheetNone}</option>
+                      {[...new Set([...(account.sheetName === null ? [] : [account.sheetName]), ...freeSheets])].map((name) => <option key={name} value={name}>{name}</option>)}
+                    </Select>
+                  )}
+                </Field>
+                <div className="lh-actions"><Button variant="primary" onClick={() => { setSheetId(null); focusLater(moreId); }}>{copy.done}</Button></div>
+              </div>
+            ) : null}
+            {renaming ? (
+              <div className={`${s.rowForm} lh-measure`}>
+                <InlineRename
+                  label={fill(copy.newName, { name: account.name })}
+                  initial={account.name}
+                  maxLength={100}
+                  busy={busyOn(account.id, "rename")}
+                  error={rowError?.place === "rename" ? rowError.message : null}
+                  saveLabel={copy.save}
+                  cancelLabel={copy.cancel}
+                  triggerId={moreId}
+                  onSave={(name) => void rename(account, name)}
+                  onCancel={() => { setRenamingId(null); clearRowError(account.id); }}
                 />
-              )}
-            </Field>
-            <div className="lh-actions">
-              <Button variant="primary" type="submit" busy={busyOn(account.id, "opening")}>{copy.save}</Button>
-              <Button onClick={cancelOpening} disabled={busyOn(account.id, "opening")}>{copy.cancel}</Button>
-            </div>
-          </form>
-        ) : null}
-        {rowError?.place === "action" ? <div className={s.rowForm}><Notice tone="error">{rowError.message}</Notice></div> : null}
-      </li>
+              </div>
+            ) : null}
+            {openingOpen ? (
+              <form
+                id={`account-${account.id}-opening`}
+                className={`${s.rowForm} lh-measure`}
+                noValidate
+                onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); cancelOpening(); } }}
+                onSubmit={(event) => { event.preventDefault(); void saveOpening(account, opening.amount); }}
+              >
+                <Field label={fill(copy.openingFor, { name: account.name })} hint={copy.openingHint} error={rowError?.place === "opening" ? rowError.message : null}>
+                  {(control) => (
+                    <AmountInput
+                      {...control}
+                      signed
+                      signLabels={{ positive: copy.openingSign.positive, negative: copy.openingSign.negative, legend: copy.openingSign.legend }}
+                      value={opening.amount}
+                      disabled={busyOn(account.id, "opening")}
+                      onValueChange={(amount) => setOpening({ id: account.id, amount })}
+                    />
+                  )}
+                </Field>
+                <div className="lh-actions">
+                  <Button variant="primary" type="submit" busy={busyOn(account.id, "opening")}>{copy.save}</Button>
+                  <Button onClick={cancelOpening} disabled={busyOn(account.id, "opening")}>{copy.cancel}</Button>
+                </div>
+              </form>
+            ) : null}
+            {rowError?.place === "action" ? <Notice tone="error">{rowError.message}</Notice> : null}
+          </>
+        ) : undefined}
+      />
     );
   };
 
-  // The first account is the one thing to do here, so its form is already open.
-  const addOpen = adding || accounts.length === 0;
+  // With a year open, the first account is the one thing to do here, so its form is already open.
+  const addOpen = adding || (openYear !== undefined && accounts.length === 0);
   const retry = { label: copy.retry, onClick: () => { setLoadError(null); setLoaded(false); void load(); } };
 
+  const yearSection = (
+    <section className="lh-card" aria-labelledby="year-title">
+      <div className={s.section}>
+        <h2 id="year-title">{copy.yearTitle}</h2>
+        {years.length === 0 ? <p className={s.hint}>{copy.yearHint}</p> : null}
+        {currentYear ? <Rows labelledBy="year-title">{renderYear(currentYear)}</Rows> : fromProfile ? <p className={s.line}>{copy.yearEmpty}</p> : null}
+        {!openYear && !readOnly && !editingYear ? (
+          <>
+            {years.length > 0 ? <p className={s.hint}>{copy.nextYearHint}</p> : null}
+            {otherDates ? <div className="lh-measure">{renderDates("new", yearForm, setYearForm)}</div> : (
+              <>
+                <p className={s.line}><strong>{fill(copy.yearProposed, { range: formatDateRange(yearForm.startDate, yearForm.endDate, locale) })}</strong></p>
+                <div className="lh-actions">
+                  <Button variant="primary" busy={busyOn("new", "dates")} onClick={() => submitDates("new", yearForm)}>{years.length === 0 ? copy.createYear : copy.startNextYear}</Button>
+                  <Button variant="quiet" disabled={busyOn("new", "dates")} onClick={() => { setOtherDates(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("#year-new-dates input")?.focus()); }}>{copy.otherDates}</Button>
+                </div>
+              </>
+            )}
+          </>
+        ) : null}
+        {pastYears.length > 0 ? (
+          <details className="lh-disclosure">
+            <summary>{fill(copy.pastYearsCount, { count: pastYears.length })}</summary>
+            <Rows label={fill(copy.pastYearsCount, { count: pastYears.length })}>{pastYears.map(renderYear)}</Rows>
+          </details>
+        ) : null}
+      </div>
+    </section>
+  );
+
+  const accountsSection = (
+    <section className="lh-card" aria-labelledby="accounts-title">
+      <div className={s.section}>
+        <h2 id="accounts-title">{copy.accountsTitle}</h2>
+        {!openYear && accounts.length > 0 ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
+        {accounts.length > 0 ? <Rows labelledBy="accounts-title">{accounts.map(renderAccount)}</Rows> : <p className={s.line}>{copy.accountsEmpty}</p>}
+        {!readOnly && !addOpen ? <div><Button id="account-add" onClick={() => setAdding(true)}>{copy.addAccount}</Button></div> : null}
+        {!readOnly && addOpen ? (
+          <form className={`${s.stack} lh-measure`} id="account-new" noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
+            <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
+            {sheets !== null && freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
+            <Field label={copy.accountName} error={addError?.place === "name" ? addError.message : null}>
+              {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" autoFocus={adding} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
+            </Field>
+            <SegmentedChoice
+              legend={copy.kindLabel}
+              name="account-new-kind"
+              value={newAccount.kind}
+              options={[{ value: "bank", label: copy.kinds.bank }, { value: "cash", label: copy.kinds.cash }]}
+              onChange={(kind) => setNewAccount({ ...newAccount, kind: kind as MoneyAccountKind })}
+            />
+            {freeSheets.length > 0 && !pickingSheet ? (
+              <div className="lh-row-actions">
+                <span className={s.hint}>{fill(copy.sheetWill, { sheet: chosenSheet })}</span>
+                <Button variant="quiet" onClick={() => { setPickingSheet(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("#account-new select")?.focus()); }}>{copy.changeSheetNew}<span className="sr-only">: {copy.sheetLabel}</span></Button>
+              </div>
+            ) : null}
+            {freeSheets.length > 0 && pickingSheet ? (
+              <Field label={copy.sheetLabel} hint={copy.sheetHint}>
+                {(control) => (
+                  <Select {...control} value={chosenSheet} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, sheetName: event.target.value })}>
+                    <option value="">{copy.sheetNone}</option>
+                    {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </Select>
+                )}
+              </Field>
+            ) : null}
+            {addError?.place === "action" ? <Notice tone="error">{addError.message}</Notice> : null}
+            <div className="lh-actions">
+              <Button variant={openYear ? "primary" : "secondary"} type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
+              {adding ? <Button variant="quiet" disabled={busyOn("new-account", "add")} onClick={() => { setAdding(false); setPickingSheet(false); setAddError(null); focusLater("account-add"); }}>{copy.cancel}</Button> : null}
+            </div>
+          </form>
+        ) : null}
+      </div>
+    </section>
+  );
+
   return (
-    <div className={s.page}>
-      <PageHeader title={copy.title} description={copy.description} />
+    <div className="lh-page">
+      <PageHeader title={copy.title} />
       {readOnly ? <Notice tone="info">{readOnlyText}</Notice> : null}
       {loadError !== null ? <ErrorState title={loadError} body={states.errorBody} retry={retry} /> : null}
       {loadError === null && !loaded ? <LoadingState label={messages[locale].ui.common.loading} /> : null}
-      {loadError === null && loaded ? (
-        <>
-          <section className="lh-card" aria-labelledby="year-title">
-            <div className={s.section}>
-              <h2 id="year-title">{copy.yearTitle}</h2>
-              <p className={s.hint}>{copy.yearHint}</p>
-              {currentYear ? <ul className={s.rows}>{renderYear(currentYear)}</ul> : <p className={s.line}>{copy.yearEmpty}</p>}
-              {!openYear && !readOnly && !editingYear ? (
-                <>
-                  {years.length > 0 ? <p className={s.hint}>{copy.nextYearHint}</p> : null}
-                  {renderDates("new", yearForm, setYearForm)}
-                </>
-              ) : null}
-              {pastYears.length > 0 ? (
-                <details className="lh-disclosure">
-                  <summary>{fill(copy.pastYearsCount, { count: pastYears.length })}</summary>
-                  <div className={s.disclosureBody}>
-                    <ul className={s.rows}>{pastYears.map(renderYear)}</ul>
-                  </div>
-                </details>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="lh-card" aria-labelledby="accounts-title">
-            <div className={s.section}>
-              <h2 id="accounts-title">{copy.accountsTitle}</h2>
-              {!openYear ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
-              {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : <p className={s.line}>{copy.accountsEmpty}</p>}
-              {!readOnly && !addOpen ? <div><Button id="account-add" onClick={() => setAdding(true)}>{copy.addAccount}</Button></div> : null}
-              {!readOnly && addOpen ? (
-                <form className={s.stack} id="account-new" noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
-                  <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
-                  {sheets !== null && freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
-                  <div className={s.stack}>
-                    <Field label={copy.accountName} error={addError?.place === "name" ? addError.message : null}>
-                      {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" autoFocus={adding} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
-                    </Field>
-                    {sheets !== null ? (
-                      <Field label={copy.sheetLabel} hint={copy.sheetHint}>
-                        {(control) => (
-                          <Select {...control} value={chosenSheet} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, sheetName: event.target.value })}>
-                            <option value="">{copy.sheetNone}</option>
-                            {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
-                          </Select>
-                        )}
-                      </Field>
-                    ) : null}
-                  </div>
-                  <SegmentedChoice
-                    legend={copy.kindLabel}
-                    name="account-new-kind"
-                    value={newAccount.kind}
-                    options={[{ value: "bank", label: copy.kinds.bank }, { value: "cash", label: copy.kinds.cash }]}
-                    onChange={(kind) => setNewAccount({ ...newAccount, kind: kind as MoneyAccountKind })}
-                  />
-                  {addError?.place === "action" ? <Notice tone="error">{addError.message}</Notice> : null}
-                  <div className="lh-actions">
-                    <Button variant="primary" type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
-                    {accounts.length > 0 ? <Button disabled={busyOn("new-account", "add")} onClick={() => { setAdding(false); setAddError(null); focusLater("account-add"); }}>{copy.cancel}</Button> : null}
-                  </div>
-                </form>
-              ) : null}
-            </div>
-          </section>
-        </>
-      ) : null}
+      {loadError === null && loaded ? openYear
+        ? <div className="lh-columns">{accountsSection}<aside>{yearSection}</aside></div>
+        : <>{yearSection}{accountsSection}</>
+      : null}
     </div>
   );
 }

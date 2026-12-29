@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { AmountInput, Badge, Button, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useConfirm, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
+import { messages } from "@/i18n/config";
+import { AmountInput, Badge, Button, DraftNote, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, Row, Rows, TextInput, useConfirm, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
@@ -14,10 +15,13 @@ type Draft = { date: string; provider: string; reference: string; gross: string;
 type Rejected = { line: number; reason: string };
 type ImportResult = { recorded: unknown[] | number; rejected: Rejected[] };
 
+/** Payouts in the list before «Show more». */
+const PAGE = 50;
 const newestFirst = (settlements: Settlement[]) => [...settlements].sort((a, b) => b.settlementDate.localeCompare(a.settlementDate) || b.createdAt.localeCompare(a.createdAt));
 
 export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden }: SectionProps) {
   const text = copy.payouts;
+  const search = messages[locale].ui.search;
   const api = `/api/businesses/${businessId}/sales`;
   const toast = useToast();
   const confirm = useConfirm();
@@ -49,6 +53,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [busy, setBusy] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [listError, setListError] = useState("");
+  const [visible, setVisible] = useState(PAGE);
   const mounted = useMounted();
   const write = writer(onForbidden);
 
@@ -186,37 +191,35 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   else {
     list = (
       <>
-        <div className={compact.table}>
-          <DataTable
-            compact
-            caption={text.tableCaption}
-            captionHidden
-            actionsHeader={text.columns.actions}
-            rows={sorted}
-            rowKey={(settlement) => settlement.id}
-            empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
-            columns={[
-              { key: "date", header: text.columns.date, primary: true, cell: (settlement) => dateText(settlement.settlementDate, locale) },
-              { key: "provider", header: text.columns.provider, hideLabelInCard: true, cell: (settlement) => settlement.provider },
-              { key: "reference", header: text.columns.reference, cell: (settlement) => settlement.reference ?? copy.common.none },
-              { key: "gross", header: text.columns.gross, align: "end", cell: (settlement) => poundsText(settlement.grossPence) },
-              { key: "fees", header: text.columns.fees, align: "end", cell: (settlement) => poundsText(settlement.feesPence) },
-              { key: "refunds", header: text.columns.refunds, align: "end", cell: (settlement) => poundsText(settlement.refundsPence) },
-              { key: "payout", header: text.columns.payout, align: "end", cell: (settlement) => poundsText(settlement.payoutPence) },
-              { key: "status", header: text.columns.status, hideLabelInCard: true, cell: (settlement) => (settlement.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
-            ]}
-            actions={canEdit ? (settlement) => {
-              if (settlement.voidedAt) return null;
-              return (
-                <div className="lh-row-actions">
-                  <Button variant="quiet" disabled={!idle} onClick={() => void cancelPayout(settlement)}>
-                    {text.cancel}<span className="sr-only"> {fill(text.cancelFor, { provider: settlement.provider, date: dateText(settlement.settlementDate, locale), amount: poundsText(settlement.payoutPence) })}</span>
-                  </Button>
-                </div>
-              );
-            } : undefined}
-          />
-        </div>
+        {sorted.length === 0 ? (canEdit ? null : <p className={compact.muted}>{text.emptyTitle}</p>) : (
+          <Rows label={text.tableCaption}>
+            {sorted.slice(0, visible).map((settlement) => (
+              <Row key={settlement.id} title={dateText(settlement.settlementDate, locale)} detail={settlement.provider} amount={poundsText(settlement.payoutPence)}
+                badge={settlement.voidedAt ? <Badge tone="neutral">{text.cancelled}</Badge> : undefined}>
+                <dl className={styles.totals}>
+                  <div><dt>{text.columns.gross}</dt><dd>{poundsText(settlement.grossPence)}</dd></div>
+                  <div><dt>{text.columns.fees}</dt><dd>{poundsText(settlement.feesPence)}</dd></div>
+                  <div><dt>{text.columns.refunds}</dt><dd>{poundsText(settlement.refundsPence)}</dd></div>
+                  <div className={styles.totalsStrong}><dt>{text.columns.payout}</dt><dd>{poundsText(settlement.payoutPence)}</dd></div>
+                  {settlement.reference ? <div><dt>{text.columns.reference}</dt><dd>{settlement.reference}</dd></div> : null}
+                </dl>
+                {canEdit && !settlement.voidedAt ? (
+                  <div>
+                    <Button variant="quiet" disabled={!idle} onClick={() => void cancelPayout(settlement)}>
+                      {text.cancel}<span className="sr-only"> {fill(text.cancelFor, { provider: settlement.provider, date: dateText(settlement.settlementDate, locale), amount: poundsText(settlement.payoutPence) })}</span>
+                    </Button>
+                  </div>
+                ) : null}
+              </Row>
+            ))}
+          </Rows>
+        )}
+        {sorted.length > visible && (
+          <div className={styles.moreRow}>
+            <Button variant="secondary" onClick={() => setVisible((current) => current + PAGE)}>{search.more}</Button>
+            <p className={compact.muted}>{fill(search.showing, { shown: visible, total: sorted.length })}</p>
+          </div>
+        )}
         {listError && <Notice tone="error">{listError}</Notice>}
       </>
     );
@@ -281,7 +284,6 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
             </form>
           </details>
       )}
-      {list}
       {canEdit && mounted && (
           <details className={`lh-disclosure ${styles.extra}`}>
             <summary>{text.importTitle}</summary>
@@ -315,6 +317,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
             </form>
           </details>
       )}
+      {list}
     </section>
   );
 }

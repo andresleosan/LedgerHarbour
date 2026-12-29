@@ -14,16 +14,27 @@
     "retry": "Reintentar",
     "back": "Volver",
     "sample": "Datos de ejemplo",
-    "newTab": "(se abre en una pestaña nueva)"
+    "newTab": "(se abre en una pestaña nueva)",
+    "view": "Ver",
+    "undo": "Deshacer",
+    "copy": "Copiar",
+    "copyWhat": "Copiar {what}",
+    "copied": "Copiado",
+    "copyFailed": "No se pudo copiar. Selecciona el texto y cópialo a mano.",
+    "moreFor": "Más acciones para {name}"
+  },
+  "due": {
+    "on": "Vence el {date}",
+    "today": "Vence hoy",
+    "late": "Venció el {date}"
   },
   "shell": {
     "skipToContent": "Saltar al contenido",
     "workspace": "Espacio de trabajo",
     "menu": "Menú",
     "more": "Más",
-    "chooseBusiness": "Elige un negocio",
-    "chooseBusinessHint": "Elige un negocio para ver sus páginas",
     "switchBusiness": "Cambiar de negocio",
+    "allBusinesses": "Todos mis negocios",
     "businesses": "Negocios",
     "inactive": "Inactivo",
     "language": "Idioma",
@@ -38,8 +49,8 @@
       "year": "Para tu contable",
       "accounts": "Banco y año",
       "members": "Personas",
-      "categories": "Categorías de facturas",
-      "reader": "Lector",
+      "categories": "Categorías",
+      "reader": "Lectura de papeles",
       "advanced": "Avanzado",
       "portfolio": "Mis negocios",
       "admin": "Administración"
@@ -62,15 +73,17 @@
       "contacts": "Proveedores",
       "bank": "Cuentas y extractos",
       "calendar": "Fechas",
+      "filings": "Declaraciones",
+      "year-end": "Cierre",
       "profile": "Negocio"
     },
     "advanced": {
       "title": "Avanzado",
-      "description": "Ajustes que casi nunca hacen falta.",
+      "description": "Tu copia de seguridad y cosas que casi nunca hacen falta.",
       "workbook": "Libro de tu contable",
-      "workbookHint": "El Excel que la app rellena para tu contable.",
-      "chart": "Categorías de los libros",
-      "chartHint": "Los apartados en los que se suman tus cuentas.",
+      "workbookHint": "Solo si tu contable te dio un Excel.",
+      "chart": "Dónde suma cada categoría",
+      "chartHint": "En qué línea de tus cuentas suma cada categoría.",
       "currencies": "Monedas",
       "currenciesHint": "Las monedas de tus facturas.",
       "projects": "Proyectos",
@@ -85,14 +98,9 @@
       "profile": "Tus datos y lo que decide tus impuestos.",
       "accounts": "Tus cuentas de banco y efectivo, y las fechas de tu año.",
       "members": "Quién entra y qué puede hacer.",
-      "categories": "Las que eliges al revisar una factura.",
-      "reader": "Cómo se leen tus papeles.",
-      "advanced": "Libro del contable, monedas, copia de seguridad."
-    },
-    "groups": {
-      "money": "Dinero",
-      "tax": "Impuestos e informes",
-      "business": "Negocio"
+      "categories": "Las que eliges en facturas y líneas del banco.",
+      "reader": "Qué entra solo y qué te espera.",
+      "advanced": "Copia de seguridad, Excel de tu contable, monedas."
     }
   },
   "platform": {
@@ -123,8 +131,7 @@
     "nameHint": "El nombre de tu banco, por ejemplo",
     "cashHint": "Por ejemplo, Caja",
     "needsName": "Escribe un nombre para la cuenta",
-    "withYear": "También abrimos tu año de cuentas: {range}. Puedes cambiarlo en Ajustes, Banco y año.",
-    "accountFirst": "Añade la cuenta de banco o de efectivo del negocio y ya puedes empezar."
+    "withYear": "También abrimos tu año de cuentas: {range}. Puedes cambiarlo en Ajustes, Banco y año."
   },
   "field": {
     "optional": "(opcional)"

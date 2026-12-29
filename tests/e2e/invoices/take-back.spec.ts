@@ -43,8 +43,8 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
     await expect(alpha.getByRole("link").first()).toBeFocused();
     expect((await stateOf("Alpha Example")).reviewState).not.toBe("approved");
 
-    await page.getByRole("button", { name: "Approve the 3 ready" }).click(firstCompile);
-    await page.getByRole("dialog").getByRole("button", { name: "Approve the 3 ready" }).click();
+    // Its name says the sum; with nothing that could not be undone, it does not ask first.
+    await page.getByRole("button", { name: "Approve the 3 ready · £360.00" }).click(firstCompile);
     await expectToast(page, "3 invoices approved");
     await undo(page).last().click();
     await expectToast(page, "3 invoices are back in To review");
@@ -92,8 +92,7 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
     const alpha = rows.filter({ hasText: "Alpha Example" });
     await expect(alpha).toContainText("It may already be in your books", firstCompile);
     await expect(alpha.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "Approve the 2 ready" }).click(firstCompile);
-    await page.getByRole("dialog").getByRole("button", { name: "Approve the 2 ready" }).click();
+    await page.getByRole("button", { name: "Approve the 2 ready · £240.00" }).click(firstCompile);
     await expectToast(page, "2 invoices approved");
     await expect(rows).toHaveCount(1);
     await expect(alpha).toContainText("It may already be in your books");
@@ -123,7 +122,7 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
     await expect(rows).toHaveCount(3, firstCompile);
     const beta = rows.filter({ hasText: "Beta Example" });
     await beta.getByRole("button", { name: /^More/ }).click();
-    await beta.getByRole("button", { name: /^Delete this paper/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Delete this paper/ }).click();
     await expectNoOverflow(page, "delete dialog");
     await shot(page, "take-back-delete");
     await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();

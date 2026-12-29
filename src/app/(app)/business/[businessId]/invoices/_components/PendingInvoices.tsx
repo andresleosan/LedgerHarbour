@@ -12,13 +12,13 @@ import { Button, ButtonLink, LoadingState, Notice, fillText, useConfirm } from "
 import { pendingChanged } from "@/ui/shell/pending-count";
 
 import { paymentFrom } from "../[invoiceId]/capture-shared";
-import { codingMessageFor, gstMessageFor, messageForError, paymentMessageFor, type Payment } from "../[invoiceId]/review-shared";
-import { approvePaper, NOT_SAID, sendReview, singleCoding } from "./approve-paper";
+import type { Payment } from "../[invoiceId]/review-shared";
+import { sendReview, singleCoding } from "./approve-paper";
 import styles from "./invoice-rows.module.css";
 import { dateText, totalText } from "./invoice-text";
 import { RowArrow } from "./RowArrow";
-import { approvedPaper, useApprovedToast, type ApprovedPaper } from "./useApprovedToast";
-import { useBankLine } from "./useBankLine";
+import { useApprovedToast, type ApprovedPaper } from "./useApprovedToast";
+import { useApproveRow } from "./useApproveRow";
 import { MAX_ROW_ANSWERS, pendingState, pendingSum, reasonText, receiptAnswers, type ReceiptAnswer } from "./pending-shared";
 
 export interface PendingInvoicesProps {
@@ -38,6 +38,10 @@ export interface PendingInvoicesProps {
 
 /** Categories already asked of the model in this visit, so a list drawn twice does not ask twice. */
 const asked = new Set<string>();
+/** An approval can be undone for two minutes: a longer group asks first, because its first ones could be out of time by the end. */
+const UNDO_AT_MOST = 20;
+/** The same invoices as they were, whatever their order. */
+const versionsOf = (invoices: readonly PendingInvoice[]) => invoices.map((invoice) => `${invoice.id} ${invoice.updatedAt}`).sort().join();
 
 /**
  * The purchase invoices waiting for the owner, one line each: approve with a tap the ones with nothing in doubt, or see in a
@@ -47,7 +51,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const text = messages[locale].capture.pending;
   const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
-  const [askBankLine, bankLineDialog] = useBankLine(locale);
+  const { approveRow, nameOf, bankLineDialog } = useApproveRow(locale);
   const router = useRouter();
   const [data, setData] = useState<Pending | null>(initial ?? null);
   const [failed, setFailed] = useState(false);
@@ -117,23 +121,12 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   if (failed) return <Notice tone="error" action={<Button onClick={() => void load()}>{text.retry}</Button>}>{text.loadError}</Notice>;
   if (!data) return <LoadingState label={text.loading} />;
 
-  const nameOf = (invoice: PendingInvoice) => invoice.supplier?.trim() || text.unknown;
-  const failureText = (code: string) => {
-    if (code === "INVOICE_REPOSITORY_CONFLICT") return text.changed;
-    const invoiceCopy = messages[locale].invoices;
-    return codingMessageFor(code, invoiceCopy) ?? gstMessageFor(code, messages[locale].purchases.gst) ?? paymentMessageFor(code, invoiceCopy) ?? messageForError(code, invoiceCopy);
-  };
   const hrefOf = (invoice: PendingInvoice) => `/business/${businessId}/invoices/${invoice.id}?locale=${locale}${invoice.unread ? "&mode=manual" : ""}`;
 
-  const approveOne = async (invoice: PendingInvoice, payment: Payment, alone = false): Promise<ApprovedPaper | string> => {
-    const outcome = await approvePaper({
-      invoiceId: invoice.id, seen: invoice.updatedAt, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0], ...(alone ? { askBankLine } : {}),
-      headingId: invoice.coding.length > 1 ? null : invoice.headingId,
-      fields: { supplier: invoice.supplier ?? "", invoiceDate: invoice.invoiceDate ?? "", total: invoice.total ?? "", currencyReference: invoice.currencyReference || "GBP" },
-    // Saved and then not approved: trying again is about this version, which is the owner's own.
-    }, ({ updatedAt }) => setData((current) => current && { ...current, invoices: current.invoices.map((row) => (row.id === invoice.id && updatedAt ? { ...row, updatedAt } : row)) }));
-    return "code" in outcome ? outcome.code === NOT_SAID ? "" : failureText(outcome.code) : approvedPaper(outcome.invoice, nameOf(invoice));
-  };
+  // Saved and then not approved: trying again is about this version, which is the owner's own.
+  const approveOne = (invoice: PendingInvoice, payment: Payment, alone = false) => approveRow(invoice, payment, {
+    alone, onSaved: ({ updatedAt }) => setData((current) => current && { ...current, invoices: current.invoices.map((row) => (row.id === invoice.id && updatedAt ? { ...row, updatedAt } : row)) }),
+  });
   const takeOut = (ids: readonly string[]) => {
     setData((current) => current && { ...current, total: current.total - ids.length, invoices: current.invoices.filter((invoice) => !ids.includes(invoice.id)) });
     onChanged?.(Math.max(data.total - ids.length, 0));
@@ -177,6 +170,8 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   };
 
   const ready = invoices.filter((invoice) => pendingState(invoice).state === "ready");
+  const readySum = pendingSum(ready);
+  const approveAllLabel = readySum === null ? fillText(text.approveAll, { n: ready.length }) : fillText(text.approveAllSum, { n: ready.length, total: formatMoney(readySum) });
   const approveAll = async () => {
     // As they stand now: one corrected, approved or put in doubt since the list was drawn (another tab, another person) does not go in as it was.
     setBusy("all");
@@ -185,19 +180,22 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     setBusy(null);
     if (now) setData(now);
     const shown = new Set(invoices.map((invoice) => invoice.id));
-    const ready = (now?.invoices ?? invoices).filter((invoice) => shown.has(invoice.id) && pendingState(invoice).state === "ready");
-    if (ready.length === 0) return;
-    const sum = pendingSum(ready);
-    if (!await confirm({
-      title: fillText(text.allTitle, { n: ready.length }), body: sum === null ? text.allBodyMixed : fillText(text.allBody, { total: formatMoney(sum) }),
-      confirmLabel: fillText(text.approveAll, { n: ready.length }), cancelLabel: text.cancel, tone: "default",
+    const fresh = (now?.invoices ?? invoices).filter((invoice) => shown.has(invoice.id) && pendingState(invoice).state === "ready");
+    if (fresh.length === 0) return;
+    const sum = pendingSum(fresh);
+    // The button has said how many and how much. It asks only when that is no longer so, or when «Undo» could not take all of them back.
+    const asSaid = now !== null && sum !== null && versionsOf(fresh) === versionsOf(ready);
+    const undoable = fresh.length <= UNDO_AT_MOST && !fresh.some((invoice) => invoice.coding.some((line) => line.isAsset));
+    if (!(asSaid && undoable) && !await confirm({
+      title: fillText(text.allTitle, { n: fresh.length }), body: sum === null ? text.allBodyMixed : fillText(text.allBody, { total: formatMoney(sum) }),
+      confirmLabel: fillText(text.approveAll, { n: fresh.length }), cancelLabel: text.cancel, tone: "default",
     })) return;
     setBusy("all"); setResult(null); setErrors({});
     const done: ApprovedPaper[] = [];
     const failures: string[] = [];
-    for (const [index, invoice] of ready.entries()) {
+    for (const [index, invoice] of fresh.entries()) {
       if (!alive.current) break;
-      setProgress({ i: index + 1, n: ready.length });
+      setProgress({ i: index + 1, n: fresh.length });
       const outcome = await approveOne(invoice, { status: "unpaid" });
       if (typeof outcome === "string") failures.push(fillText(text.failedRow, { supplier: nameOf(invoice), reason: outcome })); else done.push(outcome);
     }
@@ -206,7 +204,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     setBusy(null); setProgress(null);
     takeOut(done.map((paper) => paper.id));
     // With every one in, the toast says it all; the ones left out are told here, where they stay.
-    if (failures.length > 0) { setResult({ done: done.length, total: ready.length, failures }); void load(true); }
+    if (failures.length > 0) { setResult({ done: done.length, total: fresh.length, failures }); void load(true); }
     requestAnimationFrame(() => top.current?.focus());
   };
 
@@ -277,7 +275,8 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
         <div className={styles.bar}>
           {/* The button says how many are ready; this only follows them while they go in. */}
           <p className={progress ? styles.barText : "sr-only"} role="status">{progress ? fillText(text.approvingAll, progress) : ""}</p>
-          <Button variant="primary" busy={busy === "all"} busyLabel={progress ? fillText(text.approvingAll, progress) : undefined} disabled={busy !== null} onClick={() => void approveAll()}>{fillText(text.approveAll, { n: ready.length })}</Button>
+          <Button variant="primary" busy={busy === "all"} busyLabel={progress ? fillText(text.approvingAll, progress) : undefined} disabled={busy !== null} aria-describedby="approve-all-hint" onClick={() => void approveAll()}>{approveAllLabel}</Button>
+          <p className={`${styles.barText} ${styles.barHint}`} id="approve-all-hint">{text.allHint}</p>
         </div>
       ) : null}
       {invoices.length > 0 ? <ul className={styles.list} ref={list} aria-label={text.listLabel}>{invoices.map(row)}</ul> : empty}

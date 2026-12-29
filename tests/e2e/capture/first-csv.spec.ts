@@ -52,7 +52,7 @@ test("the first CSV of a new business goes in from «Subir», with its account n
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await page.locator('input[type="file"][multiple]').setInputFiles([{ name: "marzo.csv", mimeType: "text/csv", buffer: Buffer.from(FIRST) }, invoice]);
   const row = page.getByTestId("paper-row").filter({ hasText: "marzo.csv" });
-  await expect(row).toContainText("Los CSV del banco entran por «Importar extracto».", firstCompile);
+  await expect(row).toContainText("Archivo del banco", firstCompile);
   await expect(row).not.toContainText("dañado");
   await expect(page.getByTestId("paper-summary")).not.toContainText("con problemas");
   await expect(row.getByRole("button", { name: /^Es una factura/ })).toHaveCount(0);
@@ -63,7 +63,7 @@ test("the first CSV of a new business goes in from «Subir», with its account n
   await expect(page).toHaveURL(/\/movements\/import/, firstCompile);
   const name = page.getByLabel("Nombre de la cuenta nueva");
   await expect(name).toHaveValue("Banco del Puerto", firstCompile);
-  await expect(page.getByText("Archivo: marzo.csv")).toBeVisible();
+  await expect(page.getByText("marzo.csv", { exact: true })).toBeVisible();
   await expect(page.getByText("Es tu primera cuenta de banco: ponle un nombre y seguimos.")).toBeVisible();
   await fitsThePhone(page);
   await name.fill(" ");

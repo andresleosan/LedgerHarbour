@@ -8,7 +8,6 @@ import type { Reconciliation } from "@/modules/bank/statement-periods";
 import { ButtonLink, ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-import styles from "../_money/money.module.css";
 import { CashSection } from "./CashSection";
 import { LoansSection } from "./LoansSection";
 import { OwnerSection } from "./OwnerSection";
@@ -31,7 +30,7 @@ export function BankClient({ businessId, canEdit }: { businessId: string; canEdi
   const cashAccounts = (accounts.data ?? []).filter((account) => account.kind === "cash" && account.isActive);
 
   return (
-    <div className={styles.page}>
+    <div className="lh-page">
       <PageHeader title={copy.page.title} actions={editable && bankAccounts.length > 0 ? <ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/movements/import`)}>{copy.statements.importLink}</ButtonLink> : undefined} />
       {editable ? null : <Notice tone="info">{copy.page.readOnly}</Notice>}
       {accounts.data === null ? (
@@ -42,7 +41,7 @@ export function BankClient({ businessId, canEdit }: { businessId: string; canEdi
         <>
           <StatementsSection ctx={ctx} bankAccounts={bankAccounts} periods={periods} onChanged={periods.reload} />
           <div className={`lh-card ${local.more}`}>
-            <CashSection ctx={ctx} cashAccounts={cashAccounts} />
+            {accounts.data.length > 0 ? <CashSection ctx={ctx} cashAccounts={cashAccounts} /> : null}
             <LoansSection ctx={ctx} bankAccountCount={bankAccounts.length} />
             <RulesSection ctx={ctx} />
             <OwnerSection ctx={ctx} />

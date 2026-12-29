@@ -13,9 +13,11 @@ interface LanguageSwitcherProps {
     english: string;
     spanish: string;
   };
+  /** «EN» and «ES» in sight; the whole name is still read out. */
+  compact?: boolean;
 }
 
-export default function LanguageSwitcher({ locale, labels }: LanguageSwitcherProps) {
+export default function LanguageSwitcher({ locale, labels, compact }: LanguageSwitcherProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -25,13 +27,16 @@ export default function LanguageSwitcher({ locale, labels }: LanguageSwitcherPro
     return `${pathname}?${params.toString()}`;
   };
 
+  const english = labels?.english ?? "English";
+  const spanish = labels?.spanish ?? "Español";
+
   return (
     <nav className="language-switcher" aria-label={labels?.ariaLabel ?? messages[locale].ui.shell.language}>
-      <Link href={hrefFor("en")} onClick={() => rememberLanguage("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>
-        {labels?.english ?? "English"}
+      <Link href={hrefFor("en")} onClick={() => rememberLanguage("en")} lang="en" aria-label={compact ? english : undefined} aria-current={locale === "en" ? "page" : undefined}>
+        {compact ? "EN" : english}
       </Link>
-      <Link href={hrefFor("es")} onClick={() => rememberLanguage("es")} lang="es" aria-current={locale === "es" ? "page" : undefined}>
-        {labels?.spanish ?? "Español"}
+      <Link href={hrefFor("es")} onClick={() => rememberLanguage("es")} lang="es" aria-label={compact ? spanish : undefined} aria-current={locale === "es" ? "page" : undefined}>
+        {compact ? "ES" : spanish}
       </Link>
     </nav>
   );

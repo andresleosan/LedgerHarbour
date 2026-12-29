@@ -1,4 +1,7 @@
 import { messages, type SupportedLocale } from "@/i18n/config";
+import { incompleteText } from "@/modules/experience/ui/incomplete-text";
+import { humanizeServerText } from "@/modules/experience/ui/server-text";
+import type { CheckFix } from "@/modules/registry/contract";
 import { humanLabel, labelFrom } from "@/ui/labels/human-label";
 
 /**
@@ -18,7 +21,7 @@ export const CHECK_FIX: Record<string, { href: string; anchor: boolean }> = {
   unpaid_suppliers_confirmed: { href: "#unpaid", anchor: true },
   unpaid_customers_confirmed: { href: "#unpaid", anchor: true },
   unpaid_lists_confirmed: { href: "#unpaid", anchor: true },
-  gst_periods_filed: { href: "/gst", anchor: false },
+  gst_periods_filed: { href: "/filings", anchor: false },
   payroll_tied: { href: "/payroll", anchor: false },
   stock_entered: { href: "#stock", anchor: true },
   assets_reviewed: { href: "#assets", anchor: true },
@@ -58,7 +61,47 @@ export function openSteps<C extends { key: string; status: string; fix?: string 
   return steps;
 }
 
+/** Money missing from the figures is told as on Home and in the reports. */
+const isGap = (key: string): key is CheckFix => key === "link_headings" || key === "books_behind";
+
 /** What a step asks for: several bank checks are one errand, told once. */
-export function stepTodo(step: { key: string; checks: readonly unknown[] }, locale: SupportedLocale): string | null {
+export function stepTodo(step: { key: string; checks: ReadonlyArray<{ count?: number }> }, locale: SupportedLocale): string | null {
+  if (isGap(step.key)) return incompleteText({ fix: step.key, count: step.checks[0].count }, locale).text;
   return step.checks.length > 1 && (BANK as readonly string[]).includes(step.key) ? messages[locale].yearend.checks.todo.bank : checkTodo(step.key, locale);
+}
+
+const ORDER = [
+  "suspense_nil", "tray_empty", "link_headings", "bank_covered", "bank_reconciled", "mark_reviewed", "add_balances", "loans_split", "ledger_in_step", "payroll_tied",
+  "gst_periods_filed", "unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed", "stock_entered", "assets_reviewed",
+];
+
+/** What the server knows about a check, in the reader's language. */
+export function checkDetail(check: { detail: string; es: string }, locale: SupportedLocale): string {
+  const text = locale === "es" ? check.es : check.detail.replace(/waiting for a code\b/g, "waiting for a category").replace(/\b(\d+) ([a-z ]+)\(s\)/g, (_match, count: string, name: string) => `${count} ${name}${count === "1" ? "" : "s"}`);
+  return humanizeServerText(text, locale);
+}
+
+/** Checks whose detail only says the step again. The totals and the state of the unpaid lists come with the check of both. */
+const SAID = new Set(["stock_entered", "link_headings", "books_behind", "mark_reviewed", "add_balances"]);
+const UNPAID = new Set(["unpaid_suppliers_confirmed", "unpaid_customers_confirmed"]);
+
+/** What the server adds to a step, when it is more than the step already says. */
+export function stepDetail(step: { key: string; checks: ReadonlyArray<{ key: string; detail: string; es: string }> }, locale: SupportedLocale): string | undefined {
+  if (SAID.has(step.key)) return undefined;
+  return step.checks.filter((check) => !UNPAID.has(check.key) && !/^Review the \d+ asset\(s\) in the register and confirm\.$/.test(check.detail)).map((check) => checkDetail(check, locale)).join(" ") || undefined;
+}
+
+/** In the order that saves work: what changes the figures first, what only has to be confirmed last. */
+export function inOrder<S extends { key: string }>(steps: readonly S[]): S[] {
+  const place = (key: string) => { const index = ORDER.indexOf(key); return index < 0 ? ORDER.length : index; };
+  return [...steps].sort((a, b) => place(a.key) - place(b.key));
+}
+
+/** The lines of the tax working come in English from the server, with the owner's own names inside. */
+export function taxLineLabel(label: string, locale: SupportedLocale): string {
+  const copy = messages[locale].yearend.bridge;
+  const lines: ReadonlyArray<[string, string]> = [["Not allowable: ", copy.lines.notAllowable], ["Private share of ", copy.lines.private], ["Capital cost in expenses: ", copy.lines.capital]];
+  if (label === "Balancing charge on assets sold") return copy.lines.balancing;
+  const line = lines.find(([start]) => label.startsWith(start));
+  return line ? line[1].replace("{name}", () => label.slice(line[0].length)) : `${copy.addBack}: ${label}`;
 }

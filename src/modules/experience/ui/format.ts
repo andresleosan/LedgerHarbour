@@ -17,3 +17,6 @@ export function dateTime(iso: string, locale: SupportedLocale): string {
 export function localeHref(href: string, locale: SupportedLocale): string {
   return `${href}${href.includes("?") ? "&" : "?"}locale=${locale}`;
 }
+
+/** For a sentence that begins with a month, which Spanish writes in small letters. */
+export const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

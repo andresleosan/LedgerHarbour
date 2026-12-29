@@ -16,19 +16,18 @@ test("submits a business request and requires platform approval before operation
   const submissionStatuses = () => submissions.map(({ status }) => status);
   await requester.goto("/onboarding/create-business");
   await requester.getByLabel("Business name").fill(businessName);
-  await requester.getByRole("button", { name: "Submit request" }).click();
+  await requester.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(submissionStatuses, { timeout: 15_000, message: "Original business registration response status" })
     .toEqual([201]);
-  const requestStatus = requester.getByRole("status");
-  await expect(requestStatus).toContainText(businessName);
+  await expect(requester.getByRole("heading", { level: 1, name: `We are checking ${businessName}` })).toBeVisible();
 
-  // The form gives way to the result panel; "Send another request" brings it back.
-  await requester.getByRole("button", { name: "Send another request" }).click();
+  // Asking again for the same name is refused beside the field.
+  await requester.goto("/onboarding/create-business");
   await requester.getByLabel("Business name").fill(` e2e  approval harbour ${attemptId} `);
-  await requester.getByRole("button", { name: "Submit request" }).click();
+  await requester.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(submissionStatuses, { timeout: 15_000, message: "Original and duplicate registration response statuses" })
     .toEqual([201, 409]);
-  await expect(requester.getByRole("alert").filter({ hasText: "You already requested a business with this name." }))
+  await expect(requester.getByRole("alert").filter({ hasText: "You already asked for a business with this name." }))
     .toBeVisible();
 
   // The page relays its request, so the new id is read from the platform administrator's list of requests.

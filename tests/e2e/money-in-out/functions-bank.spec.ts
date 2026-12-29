@@ -102,11 +102,15 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       const { context, page } = await open(browser);
       await expect(page.getByRole("link", { name: "Import statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
       await expect(page.getByRole("listitem").filter({ hasText: /\b1–31 Jan/ }).filter({ hasText: "Matches" })).toHaveCount(1);
-      const february = page.getByRole("listitem").filter({ hasText: "Ends with more than your movements" });
+      const february = page.getByRole("listitem").filter({ hasText: "Does not match" });
       await expect(february).toHaveCount(1);
-      await expect(february).toContainText("£30.00 missing");
+      await expect(february).toContainText("Your movements show £30.00 less than the bank");
       await expect(february.getByRole("button", { name: /Mark as checked/ })).toHaveCount(0);
-      await expect(february.getByRole("link", { name: /See movements/ })).toHaveAttribute("href", `/business/${businessId}/movements?locale=en`);
+      // It leads to that account and those dates, not to the whole list.
+      const difference = new URL((await february.getByRole("link", { name: /^Find the difference/ }).getAttribute("href"))!, page.url());
+      expect(difference.pathname).toBe(`/business/${businessId}/movements`);
+      expect(difference.searchParams.get("account")).toBeTruthy();
+      expect(Object.fromEntries(["from", "to", "locale"].map((name) => [name, difference.searchParams.get(name)]))).toEqual({ from: day("02", "01"), to: day("02", "28"), locale: "en" });
 
       const march = page.getByRole("listitem").filter({ hasText: /\b1–31 Mar/ });
       await march.getByRole("button", { name: /Mark as checked/ }).click();
@@ -135,15 +139,15 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await expectToast(page, "Balances saved.");
       // 1,000.00 less the 19.00 of its lines is 981.00: the overdrawn 250.00 is 1,231.00 away.
       const row = page.getByRole("listitem").filter({ hasText: /\b10–12 Jun/ });
-      await expect(row).toContainText("Ends with less than your movements");
-      await expect(row).toContainText("£1,231.00 too much");
+      await expect(row).toContainText("Does not match");
+      await expect(row).toContainText("Your movements show £1,231.00 more than the bank");
       await context.close();
     });
 
-    test("dates with no statement: 'It was not used' covers the gap", async ({ browserWithDiagnostics: browser }) => {
+    test("dates with no statement: 'No money moved' covers the gap", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       const gaps = page.getByTestId("bank-gaps");
-      const cover = gaps.getByRole("button", { name: /It was not used.*1 Apr .* – 30 Apr/ });
+      const cover = gaps.getByRole("button", { name: /No money moved.*1 Apr .* – 30 Apr/ });
       await expect(cover).toBeVisible();
       const posts: string[] = [];
       page.on("response", (response) => { if (response.request().method() === "POST" && response.url().includes("/bank/coverage")) posts.push(`${response.status()}`); });
@@ -174,7 +178,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       const loans = await disclose(page, "loans");
 
       // Add a loan through the form (its disclosure is open on its own while there are no loans).
-      await expect(loans.getByText("Add a loan first. Then you can record its repayments here.")).toBeVisible();
+      await expect(loans.getByRole("heading", { name: "Record a loan repayment" })).toHaveCount(0);
       await loans.getByLabel("Who lent the money").fill("Island Credit Ltd");
       await loans.getByLabel("Amount borrowed (£)").fill("10000");
       await loans.getByRole("button", { name: "Add loan" }).click();
@@ -277,7 +281,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       await toggle.click();
       await expectToast(page, "Rule switched off.");
-      await expect(rules.getByText("Lines this rule filled in before")).toBeVisible();
+      await rules.getByText("Lines it filled in: 1").click();
       await expect(rules.getByText("Island FUEL stop")).toBeVisible();
       await expect(page.locator("details#rules > summary")).toContainText("0 on, 1 off");
       await toggle.click();
@@ -293,6 +297,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await expect(owner.getByText("Card takings")).toBeVisible();
       await expect(owner.getByText("You put money in")).toBeVisible();
       const before = requests.length;
+      await owner.getByText("Change dates").click();
       await owner.getByLabel("From", { exact: true }).fill(day("01", "01"));
       await owner.getByLabel("To", { exact: true }).fill(day("12", "31"));
       await page.waitForTimeout(800);

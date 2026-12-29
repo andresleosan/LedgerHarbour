@@ -50,10 +50,10 @@
 
 /* Flow layout (onboarding): one column, two header rows under 640 px. */
 .flow .header {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   grid-template-areas:
-    "logo signout"
-    "account language";
+    "logo language signout"
+    "account account account";
   row-gap: var(--lh-space-1);
   max-width: 40rem;
   width: 100%;
@@ -151,57 +151,42 @@
     object-fit: contain;
   }
 
-  .panelNote {
-    max-width: 18rem;
+  .panelList {
+    display: grid;
+    gap: var(--lh-space-5);
     margin: 0;
-    color: var(--lh-ink-inverse);
-    font-size: var(--lh-text-md);
-    line-height: 1.6;
+    padding: 0;
+    list-style: none;
+    line-height: 1.5;
+  }
+
+  .panelList strong {
+    display: block;
   }
 }
 
-.requestList {
+/* The visitor's own requests (start page and list of businesses) */
+.requests {
   display: grid;
   gap: var(--lh-space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.request {
-  display: grid;
-  gap: var(--lh-space-2);
-}
-
-.requestHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--lh-space-3);
-}
-
-.requestName {
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--lh-text-md);
 }
 
-.requestNote {
+.requestsTitle {
+  margin: 0;
+  font-size: var(--lh-text-lg);
+}
+
+.note {
   margin: 0;
   color: var(--lh-ink-muted);
   font-size: var(--lh-text-sm);
 }
 
 /* Invitation page */
-.acceptPage {
-  display: grid;
-  gap: var(--lh-space-2);
-}
-
 .acceptCard {
   display: grid;
   gap: var(--lh-space-4);
-  max-width: 36rem;
 }
 
 .acceptLines {

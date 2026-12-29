@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { relayFetches } from "./relay-fetch";
+import { openMore } from "../helpers/more-menu";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -36,7 +37,7 @@ test("reads a document again after its first reading failed", async ({ page, bro
   const file = pdf("fail-reading-once-invoice.pdf", "failed-reading-once");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("We could not read it", ocrCompile);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502]);
 
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -45,7 +46,7 @@ test("reads a document again after its first reading failed", async ({ page, bro
   await expect(failed.getByRole("button", { name: "Fill in by hand" })).toBeVisible();
   await failed.getByRole("button", { name: "Read again" }).click();
   await expect(failed).toContainText("To review", ocrCompile);
-  await expect(failed.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
+  await expect((await openMore(failed)).getByRole("link", { name: "See its invoice" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
   await expect(failed.getByRole("button", { name: /Read again|Fill in by hand/ })).toHaveCount(0);
   await expect(failed.getByRole("status")).toHaveCount(0);
   expect(relayed.at(-1)?.status).toBe(202);
@@ -60,7 +61,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   const file = pdf("fail-reading-invoice.pdf", "failed-reading-always");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("We could not read it", ocrCompile);
 
   // The upload used the first of three attempts; "Read again" uses the other two.
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -79,11 +80,11 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
 
   // Uploading the same file again is not a duplicate: the failed document gets a fresh reading, on one line.
   await page.goto(`/business/${businessId}/upload?locale=en`);
-  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("We could not read it", ocrCompile);
   await filesInput(page).setInputFiles(file);
   await expect.poll(() => relayed.length, ocrCompile).toBe(6);
   await expect(queueRow(page, file.name)).toHaveCount(1);
-  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("We could not read it", ocrCompile);
   expect(relayed.slice(-2).map(({ status }) => status)).toEqual([201, 502]);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -102,13 +103,13 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices/[^/?]+\\?locale=en$`), ocrCompile);
   expect(relayed.at(-1)?.status).toBe(201);
   await page.goto(`${page.url()}&view=form`);
-  await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible();
   await expect(page.getByLabel(/supplier/i)).toHaveValue("");
   await expect(page.getByLabel(/invoice number/i)).toHaveValue("");
   await page.getByLabel(/supplier/i).fill("Hand Filled Supplier");
   await page.getByLabel(/invoice number/i).fill("HAND-001");
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expectToast(page, "Correction saved.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectToast(page, "Saved.");
   await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel(/supplier/i)).toHaveValue("Hand Filled Supplier");
@@ -116,6 +117,6 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await page.goto(`/business/${businessId}/documents?locale=en`);
   const filled = row(page, file.name);
   await expect(filled).toContainText("To review");
-  await expect(filled.getByRole("link", { name: "Open review" })).toBeVisible();
   await expect(filled.getByRole("button", { name: /Read again|Fill in by hand/ })).toHaveCount(0);
+  await expect((await openMore(filled)).getByRole("link", { name: "See its invoice" })).toBeVisible();
 });

@@ -48,7 +48,7 @@ export function WrittenOffSection({ copy, locale, businessId, invoices, loaded, 
                 </Link>
               ),
             },
-            { key: "writtenOffOn", header: text.columns.writtenOffOn, cell: (invoice) => dateText(invoice.writtenOffOn!, locale) },
+            { key: "writtenOffOn", header: text.columns.writtenOffOn, nowrap: true, cell: (invoice) => dateText(invoice.writtenOffOn!, locale) },
             { key: "lost", header: text.columns.lost, align: "end", cell: (invoice) => poundsText(invoice.badDebtNetPence) },
             { key: "gst", header: text.columns.gst, align: "end", cell: (invoice) => poundsText(invoice.reliefAcceptedOn ? 0 : invoice.badDebtGstPence) },
             { key: "relief", header: text.columns.relief, cell: relief },

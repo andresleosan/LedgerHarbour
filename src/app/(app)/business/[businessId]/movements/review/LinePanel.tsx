@@ -12,7 +12,7 @@ import { Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
 import { CategorySelect } from "../../_money/CategorySelect";
 import { fill } from "../movements-shared";
 import styles from "./pending-lines.module.css";
-import { choiceText, forMany, matchesText, matchingHeadings, needsMore, owedOption, owedOptions, paysStaff, signedPence, type LineGroup, type LineState, type PanelOption, type ReviewCopy } from "./pending-lines-shared";
+import { choiceText, forMany, matchesText, matchingHeadings, needsMore, owedOption, owedOptions, paysStaff, saleAtRisk, signedPence, type LineGroup, type LineState, type PanelOption, type ReviewCopy } from "./pending-lines-shared";
 
 export interface LinePanelProps {
   id: string;
@@ -61,6 +61,8 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   // Part of the line is matched: only a category or another unpaid item can take the rest.
   const part = line.ofPence !== undefined;
   const others = accounts.filter((account) => account.id !== line.accountId);
+  // With one account it can be, it arrives chosen.
+  const account = state.account || (others.length === 1 ? others[0].id : "");
   const transferChoice = state.transferHeading || (transferHeading && headings.some((heading) => heading.id === transferHeading) ? transferHeading : "");
   const hidden = <span className="sr-only"> {context}</span>;
   const proposal: Pick<ReviewProposal, "choice" | "label" | "ruleText"> & Partial<ReviewProposal> | null = state.proposal ?? (pending ? { choice: pending.choice, label: pending.label, ruleText: pending.ruleText } : null);
@@ -75,20 +77,28 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   );
   const owedItem = ({ source, itemId }: { source: string; itemId: string }) => owed.find((item) => item.source === source && item.itemId === itemId);
   const typed = state.text.trim() !== "";
+  // The sale it collects to the penny goes before the usual categories.
+  const sale = many ? undefined : saleAtRisk(owed, group.lines);
   const found = typed || all ? matchingHeadings(headings, state.text, line.direction, groupLabels) : [];
-  // Nothing typed: the usual answers. One tap on any of them files the line.
   const control: PanelOption[] = !(typed || all) || many || part ? [] : [
     ...(gst ? [{ key: "gst", label: copy.kinds.gst, choice: { kind: "gst" as const } }] : []),
     ...(pence > 0 ? [{ key: "loan_in", label: copy.kinds.loan_in, choice: { kind: "loan_in" as const, loanId: null } }] : []),
   ].filter((option) => matchesText(option.label, state.text));
   const payable = many ? [] : owedOptions(owed, line, state.text, copy, locale);
-  const listed: PanelOption[] = typed || all
-    // An invoice or the pay of a run comes before the categories: filed under one of them it would count twice.
-    ? [...payable, ...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
-    : quick.map((answer) => (answer.kind === "heading"
-      ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
-      : owedItem(answer) ? owedOption(owedItem(answer)!, copy, locale)
-      : { key: `${answer.source}:${answer.itemId}`, label: choiceText({ kind: "invoice", source: answer.source, itemId: answer.itemId }, answer.label, copy, locale), choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
+  const categories: PanelOption[] = [...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control];
+  // An invoice or the pay of a run comes before the categories when it was typed or is for this very amount: filed under one of them it would count twice.
+  const exact = many ? [] : owed.filter((item) => item.leftPence === pence).map((item) => owedOption(item, copy, locale));
+  const unpaidFirst = typed ? payable : exact;
+  const unpaidRest = all && !typed ? payable.filter((option) => !exact.some(({ key }) => key === option.key)) : [];
+  const listed: PanelOption[] = typed || all ? [...unpaidFirst, ...categories] : [];
+  // The usual answers: one tap on any of them files the line. They stay while something is typed, so the field does not move.
+  const usual: PanelOption[] = quick.map((answer) => (answer.kind === "heading"
+    ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
+    : owedItem(answer) ? owedOption(owedItem(answer)!, copy, locale)
+    : { key: `${answer.source}:${answer.itemId}`, label: choiceText({ kind: "invoice", source: answer.source, itemId: answer.itemId }, answer.label, copy, locale), choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
+  const saleKey = sale && `${sale.source}:${sale.itemId}`;
+  const shortcuts = sale && !usual.some((option) => option.key === saleKey) && !isProposed(sale) ? [owedOption(sale, copy, locale), ...usual] : usual;
+  const button = (option: PanelOption) => <button key={option.key} type="button" className={styles.option} disabled={disabled} onClick={() => choose(option.choice)}>{option.label}</button>;
   const choose = (choice: ReviewChoice) => { if (choice.kind === "loan_in") setLender(line.narrative); else onApply(choice); };
   const submit = () => {
     if (aiEnabled) { if (typed) onPropose(); } else if (typed && listed.length === 1) choose(listed[0].choice);
@@ -128,21 +138,24 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
       {/* A loan or a transfer to complete is why the row was opened, so it comes first. */}
       {pending && answer}
       <form className={styles.ask} noValidate onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        <Field label={copy.whatIsIt} hint={aiEnabled ? copy.whatIsItHint : undefined}>
+        {!state.proposal && !all && shortcuts.length > 0 && <div role="group" className={styles.options} aria-label={copy.quickAnswers}>{shortcuts.map(button)}</div>}
+        <Field label={copy.whatIsIt}>
           {(control) => <TextInput {...control} type="search" value={state.text} maxLength={200} autoComplete="off" enterKeyHint={aiEnabled ? "send" : "search"} disabled={disabled} onChange={(event) => patch({ text: event.target.value, proposal: null, error: null })} />}
         </Field>
-        {!state.proposal && listed.length > 0 && (
-          <div role="group" className={all || typed ? `${styles.options} ${styles.optionsLong}` : styles.options} aria-label={typed || all ? copy.categories : copy.quickAnswers}>
-            {listed.map((option) => (
-              <button key={option.key} type="button" className={styles.option} disabled={disabled} onClick={() => choose(option.choice)}>{option.label}</button>
-            ))}
+        {!state.proposal && listed.length + unpaidRest.length > 0 && (
+          <div role="group" className={`${styles.options} ${styles.optionsLong}`} aria-label={copy.categories}>
+            {listed.map(button)}
+            {unpaidRest.length > 0 && <p className={styles.optionsTitle}>{copy.unpaidRest}</p>}
+            {unpaidRest.map(button)}
           </div>
         )}
         <p className={typed && !state.proposal && !loading && listed.length === 0 ? styles.muted : "sr-only"} role="status">
           {!typed || state.proposal || loading ? "" : listed.length === 0 ? copy.noMatch : fill(listed.length === 1 ? copy.matchesOne : copy.matches, { count: listed.length })}
         </p>
-        {!state.proposal && (typed ? aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>
-          : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{payable.some(({ choice }) => choice.kind === "invoice" && !paysStaff(choice.source, copy)) ? copy.allWithInvoices : copy.allCategories}{hidden}</Button></div>)}
+        {!state.proposal && typed && aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>}
+        {!state.proposal && (typed ? !loading && listed.length === 0 : !all) && (
+          <div><Button variant="quiet" disabled={disabled || loading} onClick={() => { patch({ text: "", error: null }); setAll(true); }}>{!typed && payable.some(({ choice }) => choice.kind === "invoice" && !paysStaff(choice.source, copy)) ? copy.allWithInvoices : copy.allCategories}{hidden}</Button></div>
+        )}
       </form>
       {lender !== null && (
         <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); if (lender.trim()) onApply({ kind: "loan_in", loanId: null, lender: lender.trim() }); }}>
@@ -156,20 +169,20 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
       {!part && <div className={styles.others}>
         <Button variant="quiet" disabled={disabled} onClick={() => onApply({ kind: pence < 0 ? "owner_out" : "owner_in" })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{hidden}</Button>
         {!many && others.length > 0 && <Button variant="quiet" disabled={disabled} aria-expanded={transfer} onClick={() => setTransfer(!transfer)}>{copy.transfer}{hidden}</Button>}
-        {!many && <Button variant="quiet" disabled={disabled} onClick={onDelete}>{copy.delete}{hidden}</Button>}
+        {!many && <span className={styles.deleteLine}><Button variant="quiet" disabled={disabled} onClick={onDelete}>{copy.delete}{hidden}</Button></span>}
       </div>}
       {transfer && !many && others.length > 0 && (
         <div className={styles.fields}>
-          <Field label={pence < 0 ? copy.transferTo : copy.transferFrom} error={missing && !state.account ? copy.chooseAccount : undefined}>
+          <Field label={pence < 0 ? copy.transferTo : copy.transferFrom} error={missing && !account ? copy.chooseAccount : undefined}>
             {(control) => (
-              <Select {...control} value={state.account} disabled={disabled} onChange={(event) => patch({ account: event.target.value })}>
+              <Select {...control} value={account} disabled={disabled} onChange={(event) => patch({ account: event.target.value })}>
                 <option value="">{copy.chooseAccount}</option>
-                {others.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                {others.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
               </Select>
             )}
           </Field>
           {transferCategory}
-          <div><Button variant="primary" disabled={disabled} onClick={() => { if (state.account && transferChoice) onApply({ kind: "transfer", accountId: state.account, headingId: transferChoice }); else setMissing(true); }}>{copy.saveTransfer}{hidden}</Button></div>
+          <div><Button variant="primary" disabled={disabled} onClick={() => { if (account && transferChoice) onApply({ kind: "transfer", accountId: account, headingId: transferChoice }); else setMissing(true); }}>{copy.saveTransfer}{hidden}</Button></div>
         </div>
       )}
     </div>

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 
 import type { SupportedLocale } from "@/i18n/config";
-import { AmountInput, Button, Field, Notice, TextInput, useConfirm, useSendKey } from "@/ui/primitives";
+import { withLocale } from "@/i18n/locale";
+import { AmountInput, Button, Field, Notice, SegmentedChoice, TextInput, useConfirm, useSendKey } from "@/ui/primitives";
 
 import { fill, invoiceNumber, poundsText, todayIso, typedPence } from "../../money-format";
 import { errorText, focusInvalidSoon, useMounted, writer, type InvoiceView, type SalesCopy } from "../../sales-api";
@@ -13,7 +15,7 @@ type Props = { copy: SalesCopy; locale: SupportedLocale; businessId: string; inv
 
 type ActionName = "credit" | "void" | "writeOff" | "relief";
 
-export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone }: Props) {
+export function InvoiceActions({ copy, locale, businessId, invoice, onForbidden, onDone }: Props) {
   const text = copy.detail;
   const base = `/api/businesses/${businessId}/sales/invoices/${invoice.id}`;
   const number = invoiceNumber(invoice);
@@ -26,14 +28,17 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
   const [busy, setBusy] = useState<ActionName | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [creditDate, setCreditDate] = useState(todayIso());
+  const [creditHow, setCreditHow] = useState<"all" | "part">("part");
   const [creditAmount, setCreditAmount] = useState("");
   const [creditReason, setCreditReason] = useState("");
   const [voidDate, setVoidDate] = useState(todayIso());
   const [writeOffDate, setWriteOffDate] = useState(todayIso());
   const [reliefDate, setReliefDate] = useState(todayIso());
 
+  const left = poundsText(invoice.grossPence - invoice.creditedPence);
   const issued = invoice.status === "issued";
   const isInvoice = invoice.kind === "invoice";
+  const voidLabel = isInvoice ? text.void.submit : text.void.submitNote;
   const canCredit = isInvoice && issued && invoice.writtenOffOn === null && invoice.grossPence - invoice.creditedPence > 0;
   const canVoid = issued && invoice.paidPence === 0 && invoice.writtenOffOn === null && (!isInvoice || invoice.creditedPence === 0);
   const canWriteOff = isInvoice && issued && invoice.writtenOffOn === null && invoice.outstandingPence > 0;
@@ -58,11 +63,11 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
 
   const issueCredit = async () => {
     if (!requireDate("credit", creditDate)) return;
-    const amount = creditAmount.trim() ? typedPence(creditAmount) : undefined;
+    const amount = creditHow === "part" ? typedPence(creditAmount) : undefined;
     if (amount === null) { setErrors({ creditAmount: text.credit.invalidAmount }); focusInvalidSoon(forms.current.credit ?? null); return; }
-    // Left empty, it takes off the whole invoice: said with its figure before it is done.
+    // The whole invoice: said with its figure before it is done.
     if (!amount) {
-      const agreed = await confirm({ title: fill(text.credit.confirmTitle, { amount: poundsText(invoice.grossPence - invoice.creditedPence), number }), body: text.credit.confirm, confirmLabel: text.credit.submit, cancelLabel: copy.common.keep, tone: "default" });
+      const agreed = await confirm({ title: fill(text.credit.confirmTitle, { amount: left, number }), body: text.credit.confirm, confirmLabel: text.credit.submit, cancelLabel: copy.common.keep, tone: "default" });
       if (!agreed) return;
     }
     const body = { date: creditDate, ...(amount ? { creditPence: amount } : {}), ...(creditReason.trim() ? { reason: creditReason.trim() } : {}) };
@@ -71,7 +76,7 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
 
   const cancelInvoice = async () => {
     if (!requireDate("void", voidDate)) return;
-    const agreed = await confirm({ title: fill(text.void.confirmTitle, { number }), body: text.void.confirm, confirmLabel: text.void.submit, cancelLabel: copy.common.keep, tone: "danger" });
+    const agreed = await confirm({ title: fill(text.void.confirmTitle, { number }), body: text.void.confirm, confirmLabel: voidLabel, cancelLabel: copy.common.keep, tone: "danger" });
     if (!agreed) return;
     void run("void", "/void", { date: voidDate }, () => fill(text.void.done, { number }));
   };
@@ -104,16 +109,23 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
           <summary>{text.credit.question}</summary>
           <form className={styles.form} ref={(element) => { forms.current.credit = element; }} noValidate onSubmit={(event) => { event.preventDefault(); void issueCredit(); }}>
             <p className="lh-field-hint">{text.credit.hint}</p>
-            <div className={styles.twoColumns}>
-              <Field label={text.credit.date} {...mark("creditDate")}>
-                {(control) => <TextInput {...control} type="date" value={creditDate} min={invoice.issueDate} disabled={!idle} onChange={(event) => setCreditDate(event.target.value)} />}
-              </Field>
+            <SegmentedChoice
+              legend={text.credit.howMuch}
+              name={`credit-how-${invoice.id}`}
+              value={creditHow}
+              options={[{ value: "all", label: fill(text.credit.all, { amount: left }) }, { value: "part", label: text.credit.part }]}
+              onChange={(value) => { setCreditHow(value as "all" | "part"); setErrors({}); }}
+            />
+            {creditHow === "part" && (
               <Field label={text.credit.amount} {...mark("creditAmount")}>
                 {(control) => <AmountInput {...control} value={creditAmount} disabled={!idle} onValueChange={setCreditAmount} />}
               </Field>
-            </div>
+            )}
             <Field label={text.credit.reason}>
               {(control) => <TextInput {...control} value={creditReason} maxLength={1000} autoComplete="off" disabled={!idle} onChange={(event) => setCreditReason(event.target.value)} />}
+            </Field>
+            <Field label={text.credit.date} {...mark("creditDate")}>
+              {(control) => <TextInput {...control} type="date" value={creditDate} min={invoice.issueDate} disabled={!idle} onChange={(event) => setCreditDate(event.target.value)} />}
             </Field>
             {failure("credit")}
             <div className="lh-actions"><Button variant="primary" type="submit" busy={busy === "credit"} busyLabel={copy.common.working} disabled={!idle}>{text.credit.submit}</Button></div>
@@ -129,13 +141,14 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
               {(control) => <TextInput {...control} type="date" value={voidDate} disabled={!idle} onChange={(event) => setVoidDate(event.target.value)} />}
             </Field>
             {failure("void")}
-            <div className="lh-actions"><Button variant="danger" type="submit" busy={busy === "void"} busyLabel={copy.common.working} disabled={!idle}>{text.void.submit}</Button></div>
+            <div className="lh-actions"><Button variant="danger" type="submit" busy={busy === "void"} busyLabel={copy.common.working} disabled={!idle}>{voidLabel}</Button></div>
           </form>
         </details>
       )}
       {canWriteOff && (
         <details className="lh-disclosure" name="invoice-action">
           <summary>{text.writeOff.question}</summary>
+          <p className={styles.checkFirst}>{text.writeOff.checkFirst} <Link href={withLocale(`/business/${businessId}/movements/review`, "", locale)}>{text.toReview}</Link></p>
           <form className={styles.form} ref={(element) => { forms.current.writeOff = element; }} noValidate onSubmit={(event) => { event.preventDefault(); void writeOff(); }}>
             <p className="lh-field-hint">{text.writeOff.hint}</p>
             <Field label={text.writeOff.date} {...mark("writeOffDate")}>

@@ -5,10 +5,15 @@
 .optionsBody { display: grid; gap: var(--lh-space-2); padding-bottom: var(--lh-space-2); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-3) var(--lh-space-4); align-items: start; max-width: 35rem; }
 .rowTotal, .rowTotal button { font-weight: 700; }
+/* The result while something is missing. */
+.rowSoFar, .rowSoFar button { color: var(--lh-ink-muted); font-weight: 400; }
+.zero { color: var(--lh-ink-muted); }
+.answer { font-size: var(--lh-text-xl); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .rowAccount { display: block; padding-inline-start: var(--lh-space-4); color: var(--lh-ink-muted); }
 /* A figure is a button: its own padding would push it past the column's edge. */
 .figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-1)); }
 .figure button { font-variant-numeric: tabular-nums; }
+@media (min-width: 640px) { .figure button { font-size: inherit; } }
 /* With one column the whole row opens the entries behind its amount. */
 /* The transform is for Safari, where a table row does not hold what is placed inside it: every row would open the last one. */
 .single :global(.lh-table tbody tr:has(button)) { position: relative; transform: translate(0); }
@@ -16,6 +21,7 @@
 .single .figure button { gap: 0; }
 .single .figure button::after { content: ""; position: absolute; inset: 0; }
 .single .figure svg { margin-inline-end: -6px; }
+.single td { font-size: var(--lh-text-md); }
 .section :global(.lh-table caption) { padding-block: var(--lh-space-2) var(--lh-space-1); }
 /* With one column its heading only repeats the title and the dates above. */
 .single :global(.lh-table thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -9,18 +9,22 @@ import { ACTIVITY_CATEGORIES, type ActivityCategory } from "@/modules/experience
 import type { ActivityEntry } from "@/modules/experience/activity";
 import { t } from "@/modules/experience/text";
 import { localeHref } from "@/modules/experience/ui/format";
-import styles from "@/modules/experience/ui/home.module.css";
 import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, PageHeader, Select } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { totalText } from "../invoices/_components/invoice-text";
+import styles from "./activity.module.css";
 
 const CAP = 200;
 const JERSEY_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
 const JERSEY_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const timeOf = (iso: string) => JERSEY_TIME.format(new Date(iso));
+/** The hour in Jersey of a moment within one day. */
+const hourOf = (iso: string) => timeOf(iso).slice(0, 2);
+const sameSubject = (a: ActivityEntry, b: ActivityEntry) => a.subject?.path === b.subject?.path && a.subject?.name === b.subject?.name;
 const dayOf = (iso: string) => JERSEY_DAY.format(new Date(iso));
 
 /** CTL-2: who did what, and when. */
@@ -56,20 +60,57 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
   const filters = messages[locale].experience.activity.filters as Record<string, string>;
   const today = dayOf(new Date().toISOString());
   const yesterday = dayOf(new Date(Date.now() - 86_400_000).toISOString());
-  const days: Array<{ day: string; entries: Array<ActivityEntry & { count: number }> }> = [];
+  const days: Array<{ day: string; runs: ActivityEntry[][] }> = [];
   for (const entry of entries ?? []) {
     const day = dayOf(entry.at);
     const last = days[days.length - 1];
-    const above = last?.day === day ? last.entries[last.entries.length - 1] : undefined;
+    const run = last?.day === day ? last.runs[last.runs.length - 1] : undefined;
+    const first = run?.[0];
     // A run of entries that all say the same is one row with its count: approving fifty invoices is one thing to read.
-    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.subject?.path === entry.subject?.path && above.subject?.name === entry.subject?.name && above.actor === entry.actor) above.count += 1;
-    else if (last?.day === day) last.entries.push({ ...entry, count: 1 });
-    else days.push({ day, entries: [{ ...entry, count: 1 }] });
+    // About different things, only within the same hour.
+    if (run && first && !entry.automatic && !first.automatic && first.label === entry.label && first.actor === entry.actor
+      && (run.every((other) => sameSubject(other, entry)) || hourOf(first.at) === hourOf(entry.at))) run.push(entry);
+    else if (last?.day === day) last.runs.push([entry]);
+    else days.push({ day, runs: [[entry]] });
   }
   const heading = (day: string) => day === today ? t(locale, "activity.today") : day === yesterday ? t(locale, "activity.yesterday") : formatDate(day, locale);
 
+  const time = (entry: ActivityEntry) => <time dateTime={entry.at}>{timeOf(entry.at)}</time>;
+  const subjectLink = (entry: ActivityEntry) => entry.subject ? <Link className={styles.subject} href={localeHref(`/business/${businessId}${entry.subject.path}`, locale)}>{[entry.subject.name, totalText(entry.subject)].filter(Boolean).join(", ")}</Link> : null;
+  const badge = (entry: ActivityEntry) => entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null;
+
+  /** What it was about first; without that, what happened. */
+  const single = (entry: ActivityEntry) => (
+    <div className={styles.line}>
+      <p className={styles.title}>{subjectLink(entry) ?? entry.label}{badge(entry)}</p>
+      {entry.subject ? <p className={styles.what}>{entry.label}</p> : null}
+      <p className={styles.who}>{entry.actor} · {time(entry)}</p>
+    </div>
+  );
+  const many = (run: ActivityEntry[]) => {
+    const [first] = run;
+    const about = run.every((entry) => sameSubject(entry, first));
+    return (
+      <>
+        <details className={styles.group}>
+          <summary>
+            <span className={styles.line}>
+              <span className={styles.title}>{t(locale, "activity.times", { label: first.label.replace(/\.$/, ""), count: run.length })}</span>
+              <span className={styles.who}>{first.actor} · {time(first)}</span>
+            </span>
+            <RowChevron />
+          </summary>
+          <ul className={styles.inside}>
+            {run.map((entry) => <li key={entry.id}>{(about ? null : subjectLink(entry)) ?? <span>{entry.label}</span>}<span className={styles.who}>{time(entry)}</span></li>)}
+          </ul>
+        </details>
+        {about ? subjectLink(first) : null}
+      </>
+    );
+  };
+
   return (
-    <div className={`${styles.page} ${styles.narrow}`}>
+    <div className="lh-page">
       <PageHeader title={t(locale, "activity.title")} description={t(locale, "activity.intro")} />
       <div className={styles.filter}>
         <Field label={t(locale, "activity.show")}>
@@ -90,13 +131,9 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
             <section key={group.day}>
               <h2 className={styles.dayHeading}>{heading(group.day)}</h2>
               <ul className={`lh-card ${styles.entries}`}>
-                {group.entries.map((entry) => (
-                  <li className={styles.entry} key={entry.id} data-testid="activity-entry" data-category={entry.category} data-automatic={entry.automatic ? "true" : undefined}>
-                    <div>
-                      <p className={styles.entryTitle}>{entry.count > 1 ? t(locale, "activity.times", { label: entry.label.replace(/\.$/, ""), count: entry.count }) : entry.label}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
-                      {entry.subject ? <Link className={styles.inlineLink} href={localeHref(`/business/${businessId}${entry.subject.path}`, locale)}>{[entry.subject.name, totalText(entry.subject)].filter(Boolean).join(", ")}</Link> : null}
-                    </div>
-                    <p className={styles.entryMeta}>{entry.actor} · <time dateTime={entry.at}>{timeOf(entry.at)}</time></p>
+                {group.runs.map((run) => (
+                  <li className={styles.entry} key={run[0].id} data-testid="activity-entry" data-category={run[0].category} data-automatic={run[0].automatic ? "true" : undefined}>
+                    {run.length === 1 ? single(run[0]) : many(run)}
                   </li>
                 ))}
               </ul>

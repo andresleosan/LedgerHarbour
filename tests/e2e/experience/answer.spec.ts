@@ -18,7 +18,7 @@ for (const viewport of VIEWPORTS) {
     const preview = page.getByRole("region", { name: "Check what we understood" });
     await expect(preview).toContainText("2 new lines to import", firstCompile);
     await preview.getByRole("button", { name: "Import 2 lines" }).click();
-    await expect(page.getByRole("region", { name: "Statement file" }).getByRole("status")).toContainText("2 lines imported.");
+    await expect(page.getByRole("status").filter({ hasText: "2 lines imported." })).toBeVisible();
 
     await page.goto(`/business/${businessId}/inbox?locale=en`);
     const waitingLines = page.getByTestId("pending-lines").getByTestId("review-line");
@@ -27,7 +27,7 @@ for (const viewport of VIEWPORTS) {
     const line = waitingLines.filter({ hasText: "GARAGE LTD" });
     await expect(line).toContainText("£240.00");
     // The category used before for a payment out is one of the quick answers.
-    await line.getByRole("button", { name: /GARAGE LTD/ }).last().click();
+    await line.getByRole("button", { name: /^Choose: GARAGE LTD/ }).click();
     const premises = line.getByRole("button", { name: /^Premises/ });
     await expect(premises).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(BANNED);

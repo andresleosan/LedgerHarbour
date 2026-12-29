@@ -4,13 +4,13 @@ const forbiddenCopy = /open demo|demo account|development simulation|simulated g
 
 test("public landing and auth pages contain no demo copy", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Less inbox. More control." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Know what you owe, and when." })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenCopy);
   await page.getByRole("link", { name: "Español", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Menos bandeja de entrada. Más control." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ten claro qué debes y cuándo." })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenCopy);
   await page.getByRole("link", { name: "English", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Less inbox. More control." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Know what you owe, and when." })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenCopy);
 
   await page.goto("/login");

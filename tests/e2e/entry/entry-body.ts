@@ -67,42 +67,42 @@ export function registerEntryGates(viewport: GateViewport) {
   test(`${viewport.name}: login and register keep every function`, async ({ browserWithDiagnostics: browser }) => {
     const { context, page } = await open(browser);
     await page.goto("/login?locale=en", { timeout: 90_000 });
-    await expect(page.getByLabel("Work email")).toBeVisible(firstCompile);
-    await expect(page.getByRole("button", { name: "Continue with email" })).toBeVisible();
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible(firstCompile);
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to home" })).toHaveAttribute("href", "/?locale=en");
     await expect(page.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/register?locale=en");
 
-    await page.getByLabel("Work email").fill("not-an-email");
-    await page.getByRole("button", { name: "Continue with email" }).click();
+    await page.getByLabel("Email", { exact: true }).fill("not-an-email");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Enter a valid email address." })).toBeVisible();
-    await expect(page.getByLabel("Work email")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel("Email", { exact: true })).toHaveAttribute("aria-invalid", "true");
 
     const password = page.getByLabel("Password", { exact: true });
     await expect(password).toHaveAttribute("type", "password");
     await page.getByRole("button", { name: "Show password" }).click();
     await expect(password).toHaveAttribute("type", "text");
 
-    await page.getByLabel("Work email").fill("");
+    await page.getByLabel("Email", { exact: true }).fill("");
     await page.getByRole("button", { name: "Forgot your password?" }).click();
-    await expect(page.getByLabel("Work email")).toBeFocused();
-    await page.getByLabel("Work email").fill("gate-reset@example.com");
+    await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
+    await page.getByLabel("Email", { exact: true }).fill("gate-reset@example.com");
     await page.getByRole("button", { name: "Forgot your password?" }).click();
     await expect(page.getByRole("status")).toContainText("If gate-reset@example.com has an account");
 
     // The password stays empty: the adapter path signs in without one.
-    await page.getByLabel("Work email").fill(`gate-login-${width}@example.com`);
-    await page.getByRole("button", { name: "Continue with email" }).click();
+    await page.getByLabel("Email", { exact: true }).fill(`gate-login-${width}@example.com`);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("status")).toHaveCount(1);
     await expect(page.getByRole("status")).toContainText("Signed in as");
 
     await page.goto("/register?locale=en");
-    await page.getByLabel("Work email").fill(`gate-register-${width}@example.com`);
+    await page.getByLabel("Email", { exact: true }).fill(`gate-register-${width}@example.com`);
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("status")).toHaveCount(1);
     await expect(page.getByRole("status")).toContainText("Account ready for");
     await expect(page.getByRole("link", { name: "Go to sign in" })).toBeVisible();
-    await expect(page.getByLabel("Work email")).toHaveCount(0);
+    await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
     await context.close();
   });
 
@@ -111,38 +111,38 @@ export function registerEntryGates(viewport: GateViewport) {
     const email = `gate-onboarding-${width}${Date.now().toString(36).slice(-4)}@example.com`;
     await signIn(page, email);
     await page.goto("/onboarding?locale=en", { timeout: 90_000 });
-    await expect(page.getByRole("link", { name: "Create a new business" })).toHaveAttribute("href", /locale=en/, firstCompile);
-    await expect(page.getByRole("link", { name: "Request to join an existing business" })).toHaveAttribute("href", /locale=en/);
+    await expect(page.getByRole("link", { name: "Add my business" })).toHaveAttribute("href", /locale=en/, firstCompile);
+    await expect(page.getByRole("link", { name: "Join a business" })).toHaveAttribute("href", /locale=en/);
     await expect(page.getByText(email)).toBeVisible();
 
-    // Create a business: the result panel replaces the form and the id is never shown.
-    await page.getByRole("link", { name: "Create a new business" }).click();
+    // Create a business: the start page says it is being checked and the id is never shown.
+    await page.getByRole("link", { name: "Add my business" }).click();
     const name = `Gate Books ${width}${Date.now().toString(36).slice(-4)}`;
     await page.getByLabel("Business name").fill(name);
-    await page.getByRole("button", { name: "Submit request" }).click();
-    await expect(page.getByRole("status")).toContainText(name, firstCompile);
-    await expect(page.getByRole("status")).toContainText("Request sent");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: `We are checking ${name}` })).toBeVisible(firstCompile);
+    await expect(page).toHaveURL(/\/onboarding\?/);
     await expect(page.getByLabel("Business name")).toHaveCount(0);
     expect(await page.locator("main").innerText()).not.toMatch(/business-/);
-    await page.getByRole("link", { name: "Back to start" }).click();
-    await expect(page).toHaveURL(/\/onboarding\?/);
-    await expect(page.getByRole("heading", { name: "Your requests" })).toBeVisible();
-    await expect(page.getByText(name)).toBeVisible();
-    await expect(page.getByText("Waiting", { exact: true })).toBeVisible();
+    await expect(page.getByText("your business opens once it is approved")).toBeVisible();
     await page.goto("/auth/continue?locale=en");
+    await expect(page).toHaveURL(/\/onboarding\?/);
+    await expect(page.getByRole("heading", { level: 1, name: `We are checking ${name}` })).toBeVisible();
+    // With a request waiting and no business, the list of businesses has nothing to choose: it leads to the same page.
+    await page.goto("/portfolio?locale=en");
     await expect(page).toHaveURL(/\/onboarding\?/);
 
     // Join: typing alone shows nothing; a search with no match and one with a match.
     await page.goto("/onboarding/join-business?locale=en");
     await page.getByLabel("Search by business name").fill("zzz-no-such-business");
     await expect(page.getByText("No business with that name")).toHaveCount(0);
-    await page.getByRole("button", { name: "Search businesses" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByText("No business with that name")).toBeVisible();
     await page.getByLabel("Search by business name").fill(seed.active.name);
-    await page.getByRole("button", { name: "Search businesses" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     const row = page.getByRole("listitem").filter({ hasText: seed.active.name });
-    await expect(row.getByRole("button", { name: "Request to join" })).toBeVisible();
-    await row.getByRole("button", { name: "Request to join" }).click();
+    await expect(row.getByRole("button", { name: "Ask to join" })).toBeVisible();
+    await row.getByRole("button", { name: "Ask to join" }).click();
     await expect(page.getByRole("status")).toContainText("Request submitted");
     await expect(row.getByRole("button")).toHaveCount(0);
 
@@ -156,16 +156,14 @@ export function registerEntryGates(viewport: GateViewport) {
   test(`${viewport.name}: portfolio, invitation and continuation keep every function`, async ({ browserWithDiagnostics: browser }) => {
     const owner = await open(browser, seed.ownerState);
     await owner.page.goto("/portfolio?locale=en", { timeout: 90_000 });
-    const open_ = owner.page.getByRole("link", { name: new RegExp(`Open business\\s*:?\\s*${seed.active.name}`) });
+    const open_ = owner.page.locator("#main").getByRole("link", { name: seed.active.name, exact: true });
     await expect(open_).toBeVisible(firstCompile);
-    await expect(open_).toContainText("Open business");
     await expect(open_).toHaveAttribute("href", `/business/${seed.active.id}?locale=en`);
     expect((await open_.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5);
-    await expect(owner.page.getByText("Your role: Owner")).toBeVisible();
     await expect(owner.page.getByText(/owner admin|owner_admin/i)).toHaveCount(0);
     // The request that is still waiting is listed apart from the businesses.
-    await expect(owner.page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
-    await expect(owner.page.getByText(seed.pending.name)).toBeVisible();
+    await expect(owner.page.getByRole("heading", { name: "Your requests" })).toBeVisible();
+    await expect(owner.page.getByRole("listitem").filter({ hasText: seed.pending.name })).toContainText("Waiting");
 
     // A next that is not on the allowlist is ignored, and never copied.
     await owner.page.goto("/auth/continue?locale=en&next=%2F%2Fevil.example");
@@ -183,10 +181,10 @@ export function registerEntryGates(viewport: GateViewport) {
     await invitee.page.goto(`${seed.accept.path}&locale=en`);
     await expect(invitee.page.getByText(new RegExp(`${seed.active.name} invites you as Accountant`))).toBeVisible(firstCompile);
     await invitee.page.getByRole("button", { name: /Accept/ }).click();
-    const openLink = invitee.page.getByRole("link", { name: `Open ${seed.active.name}` });
-    await expect(openLink).toBeVisible();
-    await openLink.click();
-    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`));
+    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`), firstCompile);
+    // Whoever is not the owner reads their role beside the business.
+    await invitee.page.goto("/portfolio?locale=en");
+    await expect(invitee.page.locator("#main").getByRole("listitem").filter({ hasText: seed.active.name })).toContainText("Accountant");
     await invitee.context.close();
 
     // /auth/continue with a valid next goes to the invitation page with its token.
@@ -196,5 +194,16 @@ export function registerEntryGates(viewport: GateViewport) {
     await follower.page.goto(`/auth/continue?locale=en&next=${encodeURIComponent(`/invitations/accept?token=${token}`)}`);
     await expect(follower.page).toHaveURL(`/invitations/accept?token=${token}&locale=en`, firstCompile);
     await follower.context.close();
+
+    // Another address: no way to accept, and a way to sign in with the right one that comes back to this invitation.
+    const stranger = await open(browser);
+    await signIn(stranger.page, `entry-stranger-${width}@example.com`);
+    await stranger.page.goto(`/invitations/accept?token=${token}&locale=en`);
+    await expect(stranger.page.getByText("This invitation is for a different email address.")).toBeVisible(firstCompile);
+    await expect(stranger.page.getByRole("button", { name: "Accept invitation" })).toHaveCount(0);
+    await stranger.page.getByRole("button", { name: "Sign out and use another email" }).click();
+    await expect(stranger.page).toHaveURL(/\/login\?/, firstCompile);
+    expect(new URL(stranger.page.url()).searchParams.get("next")).toBe(`/invitations/accept?token=${token}`);
+    await stranger.context.close();
   });
 }

@@ -51,12 +51,12 @@ async function reviewAndCode(page: Page, businessId: string, options: { creditNo
   expect(invoiceId).toBeTruthy();
   // An invoice to review opens on the simple screen (LH-082); these checks are of the full form.
   await page.goto(`${await link.getAttribute("href")}&view=form`);
-  await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible(firstCompile);
   await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await expect(page.getByLabel("Invoice", { exact: true })).toBeChecked();
   if (options.creditNote) await page.getByLabel("Credit note").check();
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expectToast(page, "Correction saved.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectToast(page, "Saved.");
   return invoiceId as string;
 }
 
@@ -105,10 +105,12 @@ test("owner says how each approved invoice was paid and its movement follows eve
   const firstId = await reviewAndCode(page, businessId);
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await expect(page.getByRole("group", { name: "How was it paid?" })).toBeVisible();
-  await page.getByLabel("From a business account").check();
-  await expect(page.getByLabel("Date paid")).toHaveValue("2026-08-01");
-  await expect(page.getByLabel("Amount taken (£)")).toHaveValue("120.00");
-  await page.getByLabel("Account", { exact: true }).selectOption({ label: "Main bank (bank)" });
+  // One option for each account, with the day and the amount of the paper already filled in.
+  await page.getByRole("radio", { name: "Main bank" }).check();
+  await expect(page.getByText("Paid on 1 Aug 2026, £120.00")).toBeVisible();
+  await page.getByText("Change date or amount").click();
+  await expect(page.getByLabel("Paid on")).toHaveValue("2026-08-01");
+  await expect(page.getByLabel("Amount taken")).toHaveValue("120.00");
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expectToast(page, "Invoice approved.");
@@ -118,10 +120,11 @@ test("owner says how each approved invoice was paid and its movement follows eve
 
   // 2. Changing the account, date and amount replaces the movement: still exactly one.
   await page.getByRole("button", { name: "Change payment" }).click();
-  await expect(page.getByLabel("From a business account")).toBeChecked();
-  await page.getByLabel("Account", { exact: true }).selectOption({ label: "Cash float (cash)" });
-  await page.getByLabel("Date paid").fill("2026-09-15");
-  await page.getByLabel("Amount taken (£)").fill("119.5");
+  await expect(page.getByRole("radio", { name: "Main bank" })).toBeChecked();
+  await page.getByRole("radio", { name: "Cash float" }).check();
+  await page.getByText("Change date or amount").click();
+  await page.getByLabel("Paid on").fill("2026-09-15");
+  await page.getByLabel("Amount taken").fill("119.5");
   await page.getByRole("button", { name: "Save payment" }).click();
   await expectToast(page, "Payment saved.");
   await expect(page.getByTestId("payment-summary")).toHaveText(/^Paid from Cash float on 15 Sept? 2026: £119\.50$/);
@@ -146,16 +149,21 @@ test("owner says how each approved invoice was paid and its movement follows eve
   const unpaidRows = page.getByTestId("invoice-row");
   await expect(unpaidRows).toHaveCount(1);
   await expect(unpaidRows.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`/invoices/${secondId}\\?`));
-  await expect(unpaidRows.getByTestId("invoice-payment")).toHaveText("Not paid");
+  await expect(page.locator("#main")).toContainText("£120.00 to pay");
+  await expect(unpaidRows).toContainText("£120.00");
+  await expect(unpaidRows.getByRole("button", { name: /^Mark paid/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await unpaidRows.getByRole("link", { name: "Open review" }).click();
   await page.getByRole("button", { name: "Mark as paid" }).click(firstCompile);
-  await expect(page.getByLabel("From a business account")).toBeChecked();
-  await page.getByLabel("Account", { exact: true }).selectOption({ label: "Main bank (bank)" });
+  // With two accounts the owner says which; the day proposed is today, and here it was another.
+  await page.getByRole("radio", { name: "Main bank" }).check();
+  await expect(page.getByText("Paid today, £120.00")).toBeVisible();
+  await page.getByText("Change date or amount").click();
+  await page.getByLabel("Paid on").fill("2026-08-20");
   await page.getByRole("button", { name: "Save payment" }).click();
   await expectToast(page, "Payment saved.");
-  expect(await invoiceMovements(page, businessId, year.id, secondId)).toEqual([expect.objectContaining({ moneyAccountId: bank.id, movementDate: "2026-08-01", amount: "-120.00" })]);
+  expect(await invoiceMovements(page, businessId, year.id, secondId)).toEqual([expect.objectContaining({ moneyAccountId: bank.id, movementDate: "2026-08-20", amount: "-120.00" })]);
 
   // 4. Voiding the first invoice removes its movement for good.
   await page.goto(`/business/${businessId}/invoices/${firstId}?locale=en`);
@@ -178,11 +186,10 @@ test("owner says how each approved invoice was paid and its movement follows eve
   expect(outside.status).toBe(409);
   expect(JSON.parse(outside.body).error.code).toBe("MOVEMENT_OUTSIDE_OPEN_YEAR");
   await page.getByRole("button", { name: "Approve invoice" }).click();
-  await page.getByLabel("From a business account").check();
-  await page.getByLabel("Account", { exact: true }).selectOption({ label: "Main bank (bank)" });
+  await page.getByRole("radio", { name: "Main bank" }).check();
   await stubNextApproval(page, 409, "MOVEMENT_OUTSIDE_OPEN_YEAR");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.locator("#payment-error")).toHaveText("That date is outside the open financial year. Choose a date inside it.");
+  await expect(page.locator("#payment-step").getByRole("alert")).toHaveText("That date is outside the open financial year. Choose a date inside it.");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expectToast(page, "Invoice approved.");
   expect(await invoiceMovements(page, businessId, year.id, creditId)).toEqual([expect.objectContaining({ moneyAccountId: bank.id, headingId: premises, amount: "120.00" })]);
@@ -235,7 +242,7 @@ test("a payment a bank line made is taken off the invoice on its own screen, and
 
 for (const [locale, width] of [["es", 390], ["en", 1280]] as const) {
   const { review: copy, invoices: words } = wordsOf(locale);
-  const { bankLine } = wordsOf(`${locale}/capture`) as unknown as Words["capture"];
+  const { bankLine, paid } = wordsOf(`${locale}/capture`) as unknown as Words["capture"];
   const starts = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
   test(`an invoice the bank paid in two parts is chosen in the review, by its supplier or from the whole list (${locale}, ${width})`, async ({ page, browserWithDiagnostics: browser }) => {
@@ -307,8 +314,10 @@ for (const [locale, width] of [["es", 390], ["en", 1280]] as const) {
     expect((await api<{ total: number }>(page, `${base}/review`)).total).toBe(0);
     // Marked as paid again it is the same movement, so it is taken off and not changed.
     await page.getByRole("button", { name: words.markAsPaid }).click();
-    await page.getByLabel(words.paymentAccount, { exact: true }).selectOption({ index: 1 });
-    await page.getByLabel(words.paymentDate).fill("2026-08-03");
+    // The only account there is comes chosen; the day is not today's.
+    await expect(page.getByRole("radio", { name: "Main bank" })).toBeChecked();
+    await page.getByText(paid.changeProposal).click();
+    await page.getByLabel(paid.dateLabel).fill("2026-08-03");
     await page.getByRole("button", { name: words.savePayment }).click();
     await ask.getByRole("radio", { name: /Typed payment/ }).check();
     await ask.getByRole("button", { name: bankLine.save, exact: true }).click();

@@ -1,4 +1,4 @@
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
@@ -51,7 +51,23 @@ test("the keyboard is never left nowhere while papers go up and are approved, an
   expect(heard.at(-1)).toBe("8 por revisar");
   expect(heard.length, heard.join(" | ")).toBeLessThanOrEqual(3);
   // A row is called what its line says, not only what the file was called.
-  await expect(page.getByRole("button", { name: "Más opciones de LedgerHarbour Demo Supplier, papel-0.pdf" })).toBeVisible();
+  const more = page.getByRole("button", { name: "Más opciones de LedgerHarbour Demo Supplier, papel-0.pdf" });
+  await expect(more).toBeVisible();
+
+  // What a dialog is going to do is read with its question. Safari does not give the focus to a pressed button: it comes back all the same.
+  const pressLikeSafari = async (button: Locator) => {
+    await button.evaluate((element) => element.addEventListener("mousedown", (event) => event.preventDefault()));
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await button.click();
+  };
+  await pressLikeSafari(more);
+  const remove = page.getByRole("dialog").getByRole("button", { name: /^Borrar este papel/ });
+  await pressLikeSafari(remove);
+  await expect(page.getByRole("dialog", { name: "¿Borrar «papel-0.pdf»?" })).toHaveAccessibleDescription(/ya no podrás abrirlo ni recuperarlo/);
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
 
   await page.getByTestId("paper-row").first().getByRole("link").click();
   const supplier = page.getByRole("button", { name: /^Proveedor/ });
@@ -66,15 +82,6 @@ test("the keyboard is never left nowhere while papers go up and are approved, an
   await expect(sheet.getByRole("status")).toHaveText("1 resultado");
   await sheet.getByRole("listitem").getByRole("button").press("Enter");
   await expect(page.getByRole("button", { name: /^Categoría/ })).toBeFocused();
-
-  // What a dialog is going to do is read with its question. Safari does not give the focus to a pressed button: it comes back all the same.
-  const discard = page.getByRole("button", { name: "Descartar" });
-  await discard.evaluate((button) => button.addEventListener("mousedown", (event) => event.preventDefault()));
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-  await discard.click();
-  await expect(page.getByRole("dialog", { name: "¿Descartar este papel?" })).toHaveAccessibleDescription(/No entrará en tus cuentas/);
-  await page.keyboard.press("Escape");
-  await expect(discard).toBeFocused();
 
   // The next one comes up by itself: it starts at its title. The eight papers say the same, so all but the first are told apart as repeated.
   await page.getByRole("button", { name: /^(Aprobar|Es otra: aprobar)$/ }).press("Enter");

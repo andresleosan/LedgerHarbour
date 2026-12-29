@@ -12,7 +12,7 @@ export default function GlobalError({ reset }: { reset: () => void }) {
   return (
     <html lang="en">
       <body>
-        <main id="main"><Suspense fallback={null}><RouteError reset={reset} /></Suspense></main>
+        <main id="main" className="lh-standalone"><Suspense fallback={null}><RouteError reset={reset} /></Suspense></main>
       </body>
     </html>
   );

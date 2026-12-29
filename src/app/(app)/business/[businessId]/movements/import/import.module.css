@@ -2,7 +2,15 @@
 .focusTarget:focus { outline: none; }
 .drop { display: grid; gap: var(--lh-space-2); justify-items: center; padding: var(--lh-space-8) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); text-align: center; }
 .drop[data-over] { border-color: var(--lh-brand); background: var(--lh-brand-soft); }
+/* Once chosen, one line; another file can still be dropped on it. */
+.picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-3); border-radius: var(--lh-radius-md); }
+.picked > p { min-width: 0; }
+.picked[data-over] { background: var(--lh-brand-soft); }
+/* Dropping needs a mouse. */
+.orDrop { display: none; }
+@media (hover: hover) { .orDrop { display: block; } }
 .dropTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 600; }
+.outsideLines { display: inline-flex; align-items: center; min-height: var(--lh-target); cursor: pointer; font-weight: 600; }
 .summary { margin: 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }
 .moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
 

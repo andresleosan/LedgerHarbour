@@ -17,16 +17,22 @@ function messageFor(code: string | undefined, copy: Copy): string {
   return copy.mergeFailed;
 }
 
-export default function ContactMerge({ businessId, contacts, copy }: { businessId: string; contacts: { id: string; name: string }[]; copy: Copy }) {
+export default function ContactMerge({ businessId, contacts, copy, suggested }: {
+  businessId: string; contacts: { id: string; name: string }[]; copy: Copy;
+  /** Two that look like the same one: already chosen in the form, and named on its fold. */
+  suggested?: { fromId: string; intoId: string };
+}) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
   const formRef = useRef<HTMLFormElement>(null);
-  const [fromId, setFromId] = useState("");
-  const [intoId, setIntoId] = useState("");
+  const [fromId, setFromId] = useState(suggested?.fromId ?? "");
+  const [intoId, setIntoId] = useState(suggested?.intoId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+
+  const nameOf = (id: string) => contacts.find((contact) => contact.id === id)?.name ?? "";
 
   const merge = async () => {
     setError(null); setFieldError(null);
@@ -35,8 +41,8 @@ export default function ContactMerge({ businessId, contacts, copy }: { businessI
       requestAnimationFrame(() => { if (formRef.current) focusFirstInvalid(formRef.current); });
       return;
     }
-    const from = contacts.find((contact) => contact.id === fromId)?.name ?? "";
-    const into = contacts.find((contact) => contact.id === intoId)?.name ?? "";
+    const from = nameOf(fromId);
+    const into = nameOf(intoId);
     const names = (text: string) => text.replaceAll("{from}", from).replaceAll("{into}", into);
     const agreed = await confirm({ title: names(copy.mergeConfirmTitle), body: names(copy.mergeConfirmBody), confirmLabel: copy.mergeConfirm, cancelLabel: copy.mergeCancel, tone: "danger" });
     if (!agreed) return;
@@ -56,8 +62,8 @@ export default function ContactMerge({ businessId, contacts, copy }: { businessI
 
   return (
     <details className="lh-disclosure">
-      <summary>{copy.mergeTitle}</summary>
-      <form ref={formRef} noValidate className={`${styles.disclosureBody} ${styles.narrow}`} onSubmit={(event) => { event.preventDefault(); void merge(); }}>
+      <summary>{suggested ? copy.mergeFound.replace("{from}", () => nameOf(suggested.fromId)).replace("{into}", () => nameOf(suggested.intoId)) : copy.mergeTitle}</summary>
+      <form ref={formRef} noValidate className={`${styles.disclosureBody} lh-measure`} onSubmit={(event) => { event.preventDefault(); void merge(); }}>
         <p className={styles.muted}>{copy.mergeHelp}</p>
         <div className={styles.grid2}>
           <Field label={copy.mergeFrom}>

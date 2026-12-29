@@ -8,10 +8,10 @@
     "loadError": "No hemos podido cargar esto. Inténtalo de nuevo.",
     "retry": "Reintentar",
     "saveError": "No hemos podido guardar esto. Inténtalo de nuevo.",
-    "noBankAccounts": "Todavía no tienes ninguna cuenta bancaria. Añade una en los ajustes y luego importa un extracto.",
+    "noBankAccounts": "Importa uno y creamos la cuenta a partir de él.",
     "settingsLink": "Ir a tus cuentas",
     "loadErrorTitle": "Esto no se cargó",
-    "noBankAccountsTitle": "Aún no hay cuenta de banco",
+    "noBankAccountsTitle": "Aún no hay extracto del banco",
     "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar."
   },
   "errors": {
@@ -49,8 +49,6 @@
     "opening": "Empieza con",
     "closing": "termina con",
     "notUsed": "Dijiste que esta cuenta no se usó.",
-    "differenceMore": "Termina con más que tus movimientos",
-    "differenceLess": "Termina con menos que tus movimientos",
     "differenceUnknown": "Escribe sus saldos para compararlo con tus movimientos",
     "checked": "Revisado",
     "markChecked": "Marcar como revisado",
@@ -66,15 +64,19 @@
     "unused": "Sin uso",
     "noBalances": "Sin saldos",
     "ties": "Cuadra",
-    "missing": "Faltan {amount}",
-    "extra": "Sobran {amount}",
     "addBalances": "Añadir saldos",
-    "seeMovements": "Ver movimientos"
+    "noMatch": "No cuadra",
+    "appMore": "Tus movimientos suman {amount} más que el banco",
+    "appLess": "Tus movimientos suman {amount} menos que el banco",
+    "findDifference": "Buscar la diferencia",
+    "markMany": "Marcar como revisados {n} extractos que cuadran",
+    "markedMany": "{n} extractos marcados como revisados.",
+    "markManyFailed": "Estos no se pudieron marcar: {dates}. Inténtalo de nuevo."
   },
   "gaps": {
-    "title": "Fechas sin extracto",
+    "title": "Faltan extractos de estas fechas",
     "range": "{start} – {end}",
-    "notUsed": "No se usó",
+    "notUsed": "No hubo movimientos",
     "saved": "Guardado. Esas fechas ya están cubiertas."
   },
   "cash": {
@@ -91,7 +93,12 @@
     "over": "Tienes {amount} más de lo que muestran tus registros.",
     "under": "Tienes {amount} menos de lo que muestran tus registros.",
     "countedInvalid": "Escribe el efectivo contado en libras, por ejemplo 85.50.",
-    "dateInvalid": "Elige la fecha del recuento."
+    "dateInvalid": "Elige la fecha del recuento.",
+    "overHelp": "Lo normal es que falten cobros por anotar.",
+    "recordTakings": "Anotar cobros",
+    "underHelp": "Puede faltar algo que pagaste en efectivo o dinero que sacaste.",
+    "uploadReceipt": "Subir un recibo",
+    "movements": "Ir a Movimientos"
   },
   "loans": {
     "title": "Préstamos",
@@ -121,7 +128,6 @@
     "repayInvalid": "Indica el identificador de la línea, elige el préstamo y escribe las dos partes en libras (usa 0 si no hay intereses).",
     "count": "{n} pendientes",
     "countNone": "ninguno aún",
-    "addFirst": "Primero añade un préstamo. Después podrás registrar aquí sus pagos.",
     "lenderInvalid": "Indica quién prestó el dinero.",
     "amountInvalid": "Escribe el importe en libras, mayor que cero.",
     "dateInvalid": "Elige la fecha en que lo recibiste.",
@@ -153,12 +159,14 @@
         "title": "¿Cómo se reparte el pago?",
         "hint": "El extracto del prestamista dice cuánto son intereses. Si todo devuelve el préstamo, deja los intereses en 0."
       }
-    ]
+    ],
+    "quicker": "Suele ser más rápido: elige el préstamo al resolver su línea del banco.",
+    "toReview": "Ver las líneas del banco"
   },
   "rules": {
     "title": "Reglas para las líneas del banco",
     "help": "Una regla rellena la categoría de una línea importada cuando su descripción contiene ciertas palabras. Apaga una regla para que deje de actuar.",
-    "empty": "Todavía no hay reglas guardadas.",
+    "empty": "Aún no hay. Cuando resuelves una línea del banco, la app puede recordar la respuesta para las siguientes. Lo que recuerda sale aquí.",
     "contains": "La descripción contiene «{text}»",
     "direction": {
       "in": "Dinero que entra",
@@ -172,11 +180,11 @@
     "off": "Apagada",
     "turnedOn": "Regla activada.",
     "turnedOff": "Regla apagada.",
-    "previousTitle": "Líneas que esta regla rellenó antes",
     "previousHelp": "Estas líneas conservan la categoría que les dio la regla. Revísalas si no quieres que sea así.",
     "previousNone": "Esta regla no ha rellenado ninguna línea.",
     "count": "{on} activas, {off} apagadas",
-    "countNone": "ninguna aún"
+    "countNone": "ninguna aún",
+    "previousCount": "Líneas que rellenó: {n}"
   },
   "owner": {
     "title": "Dinero que pusiste o sacaste",
@@ -188,7 +196,9 @@
     "owner_put_in": "Pusiste dinero",
     "owner_paid_paper": "Lo pagaste con tu dinero",
     "owner_took_out": "Sacaste dinero",
-    "show": "Ver"
+    "show": "Ver",
+    "totals": "{range}: pusiste {in} · sacaste {out}",
+    "changeDates": "Cambiar fechas"
   },
   "import": {
     "rejectedOne": "1 línea está en un mes que ya está presentado y se dejó fuera.",

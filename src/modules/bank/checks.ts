@@ -111,8 +111,8 @@ export function createBankInboxSource(data: DataSource): InboxSource {
       if (off > 0) {
         items.push({
           id: "bank-periods-not-tied", kind: "bank_period_not_tied", title: `${plural(off, "statement does not", "statements do not")} match your records`,
-          why: "The opening balance plus your lines does not equal the closing balance on the statement.", ifSkipped: "A missing or doubled line may be hiding in your figures.",
-          es: { title: off === 1 ? "1 extracto no cuadra con lo que tienes anotado" : `${off} extractos no cuadran con lo que tienes anotado`, why: "El saldo inicial más tus líneas no da el saldo final del extracto.", ifSkipped: "Puede faltar una línea o estar dos veces en tus cifras." },
+          why: "The lines do not add up to the balance on the statement. One may be missing or repeated.", ifSkipped: "A missing or doubled line may be hiding in your figures.",
+          es: { title: off === 1 ? "1 extracto no cuadra con lo que tienes anotado" : `${off} extractos no cuadran con lo que tienes anotado`, why: "Las líneas no suman el saldo del extracto. Puede faltar una o estar repetida.", ifSkipped: "Puede faltar una línea o estar dos veces en tus cifras." },
           href: `/business/${businessId}/bank`, urgency: 2, dueDate: null,
         });
       }

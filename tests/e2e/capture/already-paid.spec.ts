@@ -27,7 +27,7 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&paper=receipt`);
   // Approving before the reader has chosen the category would ask for it instead.
   await expect(page.getByTestId("chosen-category")).toHaveText("Stock bought", firstCompile);
-  await page.getByRole("radio", { name: "Con la tarjeta del negocio" }).check(firstCompile);
+  await page.getByRole("radio", { name: "Main bank" }).check(firstCompile);
   const approve = page.getByRole("button", { name: "Aprobar", exact: true }).first();
   await approve.click();
   const dialog = page.getByRole("dialog", { name: "¿Qué pago del banco es?" });
@@ -63,7 +63,7 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await page.getByRole("dialog").getByRole("button", { name: "Corregir", exact: true }).click();
   const total = page.locator('[data-detail="total"]');
   await total.getByRole("button").click(firstCompile);
-  await expect(page.getByRole("radio", { name: "Con la tarjeta del negocio" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Main bank" })).toBeChecked();
   await total.locator("input").fill("114.00");
   await approve.click();
   const same = page.getByRole("dialog", { name: "¿Es este su pago?" });
@@ -81,7 +81,10 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-07-10,EXAMPLE CAFE,-50.00\n2026-07-24,EXAMPLE CAFE,-64.00\n" });
   await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es`);
   await page.getByRole("button", { name: "Marcar como pagada" }).click(firstCompile);
-  await page.locator("#payment-step select").selectOption(bankId);
+  // The only bank account and the cash box are both offered; the day it was paid is not today.
+  await page.getByRole("radio", { name: "Main bank" }).check();
+  await page.getByText("Cambiar la fecha o el importe").click();
+  await page.getByLabel("Fecha de pago").fill("2026-08-01");
   await page.getByRole("button", { name: "Guardar pago" }).click();
   const both = page.getByRole("dialog", { name: "¿La pagaste con estos pagos?" });
   await expect(both.getByRole("radio")).toHaveCount(2, firstCompile);
@@ -115,7 +118,6 @@ test("a pay run asks whether the wages the bank already paid are its payment", a
 
   await page.goto(`/business/${businessId}/payroll?locale=es`);
   await page.getByRole("button", { name: "Añadir a mis libros" }).first().click(firstCompile);
-  await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
   const dialog = page.getByRole("dialog", { name: "¿Es alguno el pago de esta nómina?" });
   await expect(dialog).toBeVisible(firstCompile);
   await expect(dialog.getByRole("checkbox")).toHaveCount(3);

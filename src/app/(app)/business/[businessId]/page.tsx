@@ -10,6 +10,7 @@ import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { BUSINESS_ACCESS_DENIAL_REASONS } from "@/modules/tenancy/tenant-context";
+import { pendingAccessRequests } from "@/modules/experience/access-requests";
 import { loadDashboard, type Dashboard } from "@/modules/experience/dashboard";
 import { runtimeExperienceDependencies } from "@/modules/experience/runtime";
 import { BusinessNotOpen, type NotOpenReason } from "@/modules/experience/ui/BusinessNotOpen";
@@ -17,6 +18,7 @@ import { DashboardSections } from "@/modules/experience/ui/DashboardSections";
 import { localeHref } from "@/modules/experience/ui/format";
 import styles from "@/modules/experience/ui/home.module.css";
 import { OverviewError } from "@/modules/experience/ui/OverviewError";
+import { readTaxDates } from "@/modules/filings/load-tax-dates";
 import { resolveOnboardingActor } from "@/modules/tenancy/business-service";
 import { PageHeader } from "@/ui/primitives";
 
@@ -37,6 +39,8 @@ async function drawBusinessDashboardPage({ params, searchParams }: { params: Pro
   const persistence = getPersistenceContext();
   // Its own check of who asks comes first, so it can leave together with the one below.
   const overviewAsked = askAhead(async () => loadDashboard(businessId as BusinessId, await resolveOnboardingActor(persistence.tenancyRepository, identity), await runtimeExperienceDependencies()));
+  const datesAsked = askAhead(() => readTaxDates(businessId));
+  const requestsAsked = askAhead(() => pendingAccessRequests(businessId));
   let dashboard;
   try {
     dashboard = await getBusinessDashboard(businessId as BusinessId, identity, {
@@ -72,12 +76,15 @@ async function drawBusinessDashboardPage({ params, searchParams }: { params: Pro
   if (canSetUp && !(await cookies()).has(SETUP_LATER_COOKIE)) redirect(localeHref(`${base}/setup`, locale));
 
   return (
-    <div className={`${styles.page} ${styles.home}`}>
+    <div className={`lh-page ${styles.home}`}>
       <div className={styles.homeHead}>
         <PageHeader title={dashboard.business.name} />
       </div>
       {overviewFailed && <OverviewError locale={locale} />}
-      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} canEdit={canEdit} missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />}
+      {overview && (
+        <DashboardSections dashboard={overview} dates={await datesAsked()} requests={await requestsAsked()} empty={dashboard.documentCount === 0 && !overview.hasAccounts} businessId={businessId} locale={locale} canSetUp={canSetUp} canEdit={canEdit}
+          missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />
+      )}
     </div>
   );
 }

@@ -1,7 +1,8 @@
-/* One line per invoice, wherever invoices are listed. Tokens only. */
+/* The invoices to review, one line each; the other lists are drawn with Row. Tokens only. */
 .stack { display: grid; gap: var(--lh-space-3); min-width: 0; }
 .stack:focus { outline: none; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-4); }
+.barHint { width: 100%; }
 .barText { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); list-style: none; }
 .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--lh-space-1) var(--lh-space-3); align-items: center; min-height: 4rem; padding: var(--lh-space-2) var(--lh-space-2) var(--lh-space-2) var(--lh-space-4); border-top: 1px solid var(--lh-border); }
@@ -18,24 +19,31 @@
 .amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 .side { display: flex; align-items: center; justify-content: flex-end; gap: var(--lh-space-4); }
 .action { position: relative; z-index: 1; }
+/* The word beside an amount: «£120.00 to pay». */
+.word { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
+/* What a list adds up to, over it. */
+.sum { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .arrow { flex: none; color: var(--lh-ink-muted); }
 .ask { position: relative; z-index: 1; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .askText { margin: 0 var(--lh-space-2) 0 0; font-size: var(--lh-text-sm); font-weight: 600; }
 .error { grid-column: 1 / -1; position: relative; z-index: 1; }
-.more { grid-column: 1 / -1; position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--lh-space-3); justify-self: start; }
-.more[hidden], .more:empty { display: none; }
 .failures { margin: var(--lh-space-1) 0 0; padding-left: var(--lh-space-5); }
 @media (max-width: 639.98px) {
   .bar > :global(.lh-button) { width: 100%; }
   /* The amount on the first line, as in every list; how it stands under it. */
   .row { grid-template-columns: minmax(min(8rem, 45%), 1fr) auto auto; align-items: start; padding-block: var(--lh-space-3); }
-  .row > .arrow, .row > :global(.lh-row-chevron) { align-self: center; }
+  .row > .arrow { align-self: center; }
   .side { display: grid; justify-items: end; gap: var(--lh-space-1); max-width: 10rem; text-align: end; }
   .side > .amount { order: -1; }
   .meta > .reason { display: block; }
   .meta > .reason + .dot { display: none; }
   .main > .meta { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .askText { width: 100%; }
+}
+/* One line each, in columns, where there is room. */
+@media (min-width: 1100px) {
+  .list > .row { min-height: 3.25rem; }
+  .list > .row > .main { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; column-gap: var(--lh-space-4); }
 }
 /* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
 @media (max-width: 18em) {

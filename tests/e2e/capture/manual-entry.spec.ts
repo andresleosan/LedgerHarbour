@@ -17,10 +17,10 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
 
   // P1/P2: the reader is off; the basic reader tries and cannot read this photo.
   await page.goto(`/business/${businessId}/upload?locale=en`);
-  await expect(page.getByText("The reader on your computer is off.", { exact: false })).toBeVisible(firstCompile);
+  await expect(page.getByText("Reading is paused.", { exact: false })).toBeVisible(firstCompile);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "fail-reading-receipt.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) });
   const row = page.getByRole("listitem").filter({ hasText: "fail-reading-receipt.jpg" });
-  await expect(row).toContainText("It could not be read", firstCompile);
+  await expect(row).toContainText("We could not read it", firstCompile);
   await expectNoOverflow(page, "failed upload");
   await expectTargets(page, "failed upload");
   await shot(page, "10-upload-failed-reader-off-390");
@@ -32,7 +32,7 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await expect(page.getByRole("heading", { level: 1, name: "Which shop is it from?" })).toBeVisible(firstCompile);
   await expect(page.getByText("Step 1 of 5")).toBeVisible();
   // The paper to copy from is one tap away in each step.
-  await expect(page.getByText("See the paper", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "See the paper" })).toBeVisible();
   const shop = page.getByLabel("Shop", { exact: true });
   await expect(shop).toHaveAttribute("enterkeyhint", "next");
   // "Where do I find it?" opens and shows the drawing of a receipt with the zone marked.
@@ -116,9 +116,8 @@ test("LH-082 the list marks a paper left half way and offers to fill a failed on
   await expect(row).toHaveAttribute("data-group", "review", firstCompile);
   await row.getByRole("link", { name: /Review this invoice$/ }).click();
   await expect(page.getByTestId("simple-review")).toBeVisible(firstCompile);
-  // A PDF on a phone: the paper is folded away; the viewer says so and opens it in its own tab.
-  await page.getByText("See the paper", { exact: true }).click();
-  await expect(page.getByRole("link", { name: /Open the original/ })).toBeVisible();
+  // A PDF on a phone: one tap opens the paper in its own tab.
+  await expect(page.getByRole("link", { name: /^See the paper/ })).toHaveAttribute("target", "_blank");
   await page.locator('[data-detail="supplier"]').getByRole("button").click();
   await page.getByRole("textbox", { name: "Supplier" }).press("Enter");
   await expect(page.locator('[data-detail="supplier"]').getByRole("button")).toHaveCount(1);

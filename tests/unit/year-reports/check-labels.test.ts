@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { messages, type SupportedLocale } from "@/i18n/config";
+import { incompleteText } from "@/modules/experience/ui/incomplete-text";
 import { registry } from "@/modules/registry";
 
-import { CHECK_FIX, checkName, checkTodo } from "../../../src/app/(app)/business/[businessId]/year-end/checks";
+import { CHECK_FIX, checkName, checkTodo, stepTodo } from "../../../src/app/(app)/business/[businessId]/year-end/checks";
 
 const KEYS = registry.closeChecks.map((check) => check.key).sort();
 const LOCALES: SupportedLocale[] = ["en", "es"];
@@ -17,7 +18,9 @@ describe("year-end check labels", () => {
     it(`${locale}: names, todo lines and fixes cover the registry keys and the other ways out`, () => {
       const copy = messages[locale].yearend.checks;
       expect(Object.keys(copy.names).sort()).toEqual(KEYS);
-      expect(Object.keys(copy.todo).sort()).toEqual([...KEYS, "add_balances", "bank", "books_behind", "link_headings", "mark_reviewed"].sort());
+      expect(Object.keys(copy.todo).sort()).toEqual([...KEYS, "add_balances", "bank", "mark_reviewed"].sort());
+      // Money missing from the figures is told with the one wording Home and the reports use.
+      for (const fix of ["link_headings", "books_behind"] as const) expect(stepTodo({ key: fix, checks: [{ count: 12 }] }, locale)).toBe(incompleteText({ fix, count: 12 }, locale).text);
       expect(Object.keys(copy.fix).sort()).toEqual([...KEYS, "add_balances", "link_headings", "mark_reviewed"].sort());
       expect(Object.keys(CHECK_FIX).sort()).toEqual([...KEYS, "add_balances", "link_headings", "mark_reviewed"].sort());
     });

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { messages } from "@/i18n/config";
@@ -8,7 +9,6 @@ import { Button, ButtonLink, Field, Notice, PageHeader, TextInput, focusFirstInv
 import { useUrlLocale } from "@/ui/useUrlLocale";
 import styles from "../onboarding.module.css";
 
-type BusinessResponse = { id: string; name: string; status: "pending" | "active" | "suspended" | "rejected" };
 type ErrorPayload = { error?: { code?: string } };
 type ErrorTarget = "field" | "notice";
 
@@ -22,18 +22,13 @@ function errorFor(code: string | undefined, copy: typeof messages.en.onboarding)
 export default function CreateBusinessPage() {
   const { locale, hrefFor } = useUrlLocale();
   const [name, setName] = useState("");
-  const [result, setResult] = useState<BusinessResponse | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const resultRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const copy = messages[locale].onboarding;
-
-  // After a request is sent, focus moves to "Back to start" so a keyboard or screen reader user lands on the next step.
-  useEffect(() => {
-    if (result) resultRef.current?.querySelector<HTMLElement>("a")?.focus();
-  }, [result]);
 
   const showFieldError = (text: string) => {
     flushSync(() => setFieldError(text));
@@ -44,76 +39,65 @@ export default function CreateBusinessPage() {
     event.preventDefault();
     setFieldError(null);
     setNoticeError(null);
+    setSignedOut(false);
     if (!name.trim()) {
       showFieldError(copy.invalidName);
       return;
     }
     setBusy(true);
+    let leaving = false;
     try {
       const response = await fetch("/api/businesses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      const payload = await response.json() as BusinessResponse & ErrorPayload;
       if (!response.ok) {
+        const payload = await response.json() as ErrorPayload;
+        if (payload.error?.code === "IDENTITY_REQUIRED") { setSignedOut(true); return; }
         const failure = errorFor(payload.error?.code, copy);
         if (failure.target === "field") showFieldError(failure.text);
         else setNoticeError(failure.text);
         return;
       }
-      setResult(payload);
-      setName("");
+      // Read to the end, so the connection is free for the next page.
+      await response.text();
+      // The start page says it is waiting. The button stays busy until it opens.
+      leaving = true;
+      router.push(hrefFor("/onboarding"));
     } catch {
       setNoticeError(copy.networkError);
     } finally {
-      setBusy(false);
+      if (!leaving) setBusy(false);
     }
   };
 
   return (
-    <div className={styles.stack}>
+    <div className="lh-page">
       <PageHeader
         title={copy.createTitle}
         description={copy.createDescription}
         back={{ href: hrefFor("/onboarding"), label: copy.title }}
       />
-      <div className="lh-card">
-        {result ? (
-          <div className={styles.result} ref={resultRef}>
-            <Notice tone="success" title={copy.createdTitle}>
-              {copy.created.replace("{name}", result.name)}
-              {/* Not shown and not read out; other specs still read the new id from here until they use the response. */}
-              <span hidden data-testid="business-id">{result.id}</span>
-            </Notice>
-            <div className="lh-actions">
-              <ButtonLink href={hrefFor("/onboarding")} variant="primary">{copy.backToStart}</ButtonLink>
-              <Button variant="secondary" onClick={() => { setResult(null); setNoticeError(null); setFieldError(null); }}>
-                {copy.createAnother}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form ref={formRef} method="post" className={styles.form} onSubmit={submit} noValidate>
-            <Field label={copy.businessNameLabel} hint={copy.businessNameHint} error={fieldError}>
-              {(control) => (
-                <TextInput
-                  {...control}
-                  name="businessName"
-                  autoComplete="organization"
-                  maxLength={120}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              )}
-            </Field>
-            {noticeError ? <Notice tone="error">{noticeError}</Notice> : null}
-            <div className={styles.submit}>
-              <Button type="submit" variant="primary" busy={busy} busyLabel={copy.creating}>{copy.createButton}</Button>
-            </div>
-          </form>
-        )}
-      </div>
+      <form ref={formRef} method="post" className="lh-form lh-measure" onSubmit={submit} noValidate>
+        <Field label={copy.businessNameLabel} hint={copy.businessNameHint} error={fieldError}>
+          {(control) => (
+            <TextInput
+              {...control}
+              name="businessName"
+              autoComplete="organization"
+              maxLength={120}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+        {signedOut ? <Notice tone="error" action={<ButtonLink href={hrefFor("/login")}>{copy.signInAgain}</ButtonLink>}>{copy.signedOut}</Notice> : null}
+        {noticeError ? <Notice tone="error">{noticeError}</Notice> : null}
+        <div className={styles.submit}>
+          <Button type="submit" variant="primary" busy={busy} busyLabel={copy.creating}>{copy.createButton}</Button>
+        </div>
+      </form>
     </div>
   );
 }

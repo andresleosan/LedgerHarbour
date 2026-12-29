@@ -2,6 +2,9 @@
 .range { margin: 0; font-size: var(--lh-text-md); font-weight: 700; text-align: center; }
 .oweLine { display: grid; gap: var(--lh-space-1); }
 .owe { font-size: var(--lh-text-2xl); font-weight: 700; line-height: 1.2; }
+/* Inside a sentence the amount starts where the words end; its target stays full size. */
+.sum a { justify-content: flex-start; }
+.oweDone { font-size: var(--lh-text-lg); font-weight: 700; }
 .box { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--lh-space-2); }
 
 .warnings { margin: 0; padding: 0 0 var(--lh-space-3) var(--lh-space-5); }

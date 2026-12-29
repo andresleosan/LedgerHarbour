@@ -1,10 +1,12 @@
 /* Compact rows, folds and tables shared by the tax, report, payroll and sales screens. Layout only: colours and controls come from the tokens and primitives. */
-.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); max-width: 60rem; min-width: 0; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); min-width: 0; }
 .page > :global(.lh-page-header) { margin-bottom: var(--lh-space-1); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
 .tight { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-2); min-width: 0; }
 .stack p, .tight p { margin: 0; }
 .title { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; }
+/* Straight above a fold, the title keeps clear of its line. */
+.title + :global(.lh-disclosure) { margin-top: var(--lh-space-3); }
 .subtitle { margin: 0; font-size: var(--lh-text-md); font-weight: 700; }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
 .busy { opacity: 0.6; }
@@ -27,8 +29,8 @@
 /* A row that opens: the summary is the row. */
 .entry > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px var(--lh-space-3); min-height: 3.5rem; padding: var(--lh-space-2) 0; cursor: pointer; list-style: none; }
 .entry > summary::-webkit-details-marker { display: none; }
-.entry > summary::after { content: ""; grid-column: 3; grid-row: 1 / span 2; width: 0.6rem; height: 0.6rem; margin-inline: var(--lh-space-1); border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }
-.entry[open] > summary::after { transform: rotate(-135deg); }
+.entry > summary::after { content: ""; grid-column: 3; grid-row: 1 / span 2; width: 20px; height: 20px; background: var(--lh-ink-muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform var(--lh-dur) ease-out; }
+.entry[open] > summary::after { transform: rotate(180deg); }
 .entry > summary:hover .name { color: var(--lh-brand-strong); }
 .entry > summary .name { grid-column: 1; overflow-wrap: anywhere; }
 .when { grid-column: 1; grid-row: 2; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }

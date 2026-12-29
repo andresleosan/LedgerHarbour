@@ -1,17 +1,15 @@
 "use client";
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
-import type { DrillEntry } from "@/modules/reports/ledger-read";
 import { IncompleteRow } from "@/modules/experience/ui/IncompleteRow";
-import type { Drill } from "@/modules/reports/types";
 import type { ReportData, ViewCell, ViewRow } from "@/modules/reports/view";
-import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
-import { Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, Sheet, TextInput } from "@/ui/primitives";
+import { formatDateRange } from "@/ui/format";
+import { Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput } from "@/ui/primitives";
 import type { Column } from "@/ui/primitives";
 import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -19,8 +17,10 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import compact from "../calendar/compact.module.css";
 
 import styles from "./reports.module.css";
-import { screenView, splitSections } from "./sections";
+import { useEntries } from "./EntriesSheet";
+import { answerOf, hasUnsorted, screenView, splitSections } from "./sections";
 import { readReportState, REPORT_NAMES, usesAt, usesComparative, usesMonthly, usesRange, usesYear, writeReportState, type ReportName } from "./url-state";
+import { useBooksGap } from "./useBooksGap";
 
 const TAB_KEYS = {
   "profit-and-loss": "profitAndLoss",
@@ -35,9 +35,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
 
 type YearsState = "loading" | "ready" | "error" | "forbidden";
-type DrillState =
-  | { label: string; figure: Drill; status: "loading" | "error" }
-  | { label: string; figure: Drill; status: "ready"; entries: DrillEntry[]; totalPence: number };
 interface Line { row: ViewRow; index: number }
 
 export default function ReportsPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -62,8 +59,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
   const [loaded, setLoaded] = useState<{ report: ReportName; key: string; data: ReportData } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "forbidden" | "error">("loading");
   const [tick, setTick] = useState(0);
-  const [drill, setDrill] = useState<DrillState | null>(null);
-  const drillTicket = useRef(0);
+  const { open, sheet } = useEntries(businessId, locale);
   const latest = useRef({ yearId, from, to });
   latest.current = { yearId, from, to };
 
@@ -144,19 +140,14 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
   const view = useMemo(() => (shown ? screenView(shown.data, locale) : null), [shown, locale]);
   const busy = state === "loading" || (shown !== null && shown.key !== key);
 
-  const open = useCallback(async (label: string, figure: Drill) => {
-    const ticket = ++drillTicket.current;
-    setDrill({ label, figure, status: "loading" });
-    try {
-      const response = await fetch(`${api}/entries?drill=${encodeURIComponent(JSON.stringify(figure))}`);
-      if (!response.ok) throw new Error();
-      const body = await response.json() as { entries: DrillEntry[]; totalPence: number };
-      if (ticket === drillTicket.current) setDrill({ label, figure, status: "ready", ...body });
-    } catch {
-      if (ticket === drillTicket.current) setDrill({ label, figure, status: "error" });
-    }
-  }, [api]);
-  const closeDrill = () => { drillTicket.current += 1; setDrill(null); };
+  const answer = useMemo(() => (shown ? answerOf(shown.data, locale, today()) : null), [shown, locale]);
+  const unsorted = shown?.data.kind === "balanceSheet" && hasUnsorted(shown.data.report) ? shown.data.report : null;
+  // A payment without a category has its GST left out too: this report does not say so itself, and the answer waits until it is known.
+  const gst = shown?.data.kind === "gst" ? shown.data.report : null;
+  const booksGap = useBooksGap(businessId, unsorted ? { from: unsorted.yearStart, to: unsorted.at } : gst ? gst.range : null);
+  const profitGap = shown?.data.kind === "profitAndLoss" ? shown.data.incomplete ?? null : null;
+  const incomplete = profitGap !== null || unsorted !== null || (gst !== null && booksGap.gap !== null);
+  const answerKnown = gst === null || booksGap.status === "ready";
 
   const pickYear = (id: string) => {
     setYearId(id);
@@ -172,32 +163,43 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
   const figureCell = (row: ViewRow, cell: ViewCell, column: string, single: boolean): ReactNode => {
     const figure = cell.figure;
     if (!figure) return cell.text;
+    if (!single && figure.pence === 0 && row.kind !== "total") return <span className={styles.zero}>{cell.text}</span>;
     const label = single ? fill(copy.figure.one, { row: row.label, amount: cell.text }) : fill(copy.figure.many, { row: row.label, column, amount: cell.text });
     return (
       <span className={styles.figure}>
-        <Button variant="quiet" aria-label={label} onClick={() => void open(row.label, figure.drill)}>{cell.text}{single ? <RowChevron /> : null}</Button>
+        <Button variant="quiet" aria-label={label} onClick={() => open(row.label, figure.drill)}>{cell.text}{single ? <RowChevron /> : null}</Button>
       </span>
     );
   };
 
   const reportBody = (current: NonNullable<typeof view>, data: ReportData): ReactNode => {
     const single = current.columns.length === 1;
+    // The result of books with something missing is not a result yet: it does not stand out as one.
+    const soFar = profitGap ? current.rows.at(-1) : undefined;
+    const rowClass = (row: ViewRow) => (row === soFar ? styles.rowSoFar : row.kind === "total" ? styles.rowTotal : row.kind === "account" ? styles.rowAccount : undefined);
     const columns: Column<Line>[] = [
       {
         key: "label",
         header: current.title,
         primary: true,
-        cell: ({ row }) => <span className={row.kind === "total" ? styles.rowTotal : row.kind === "account" ? styles.rowAccount : undefined}>{row.label}</span>,
+        cell: ({ row }) => <span className={rowClass(row)}>{row.label}</span>,
       },
       ...current.columns.map((column, columnIndex): Column<Line> => ({
         key: `c${columnIndex}`,
         header: column,
         align: "end",
         hideLabelInCard: single,
+        hideOnPhone: ({ row }) => {
+          const cell = row.cells[columnIndex];
+          if (single) return false;
+          if (!cell || cell.text === "") return true;
+          // The last column always says something: a name with nothing beside it reads as a fault. Totals keep their zeros while they fit in a line.
+          return cell.figure?.pence === 0 && columnIndex < current.columns.length - 1 && (row.kind !== "total" || current.columns.length > 3);
+        },
         cell: ({ row }) => {
           const cell = row.cells[columnIndex];
           if (!cell) return null;
-          return <span className={row.kind === "total" ? styles.rowTotal : undefined}>{figureCell(row, cell, column, single)}</span>;
+          return <span className={row.kind === "total" ? rowClass(row) : undefined}>{figureCell(row, cell, column, single)}</span>;
         },
       })),
     ];
@@ -217,6 +219,13 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
         {current.notes.map((note, index) => (data.kind === "balanceSheet" && balanceOff && index === 0
           ? <Notice key={note} tone="warning">{note}</Notice>
           : <p key={note} className={compact.muted}>{note}</p>))}
+        {data.kind === "owed" ? (
+          <div className="lh-actions">
+            {data.report.side === "suppliers"
+              ? <ButtonLink variant="secondary" href={`${withLocale(`/business/${businessId}/invoices`, "", locale)}&status=unpaid`}>{copy.seeBills}</ButtonLink>
+              : <ButtonLink variant="secondary" href={withLocale(`/business/${businessId}/sales`, "", locale)}>{copy.seeSales}</ButtonLink>}
+          </div>
+        ) : null}
       </>
     );
   };
@@ -242,7 +251,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
           {busy ? <p className="sr-only" role="status">{copy.loading}</p> : null}
           <div className={styles.head}>
             <div>
-              <h2 className={compact.title} id="report-title">{view.title}{shown.data.kind === "profitAndLoss" && shown.data.incomplete ? <> <Badge tone="warning">{messages[locale].experience.dashboard.incomplete}</Badge></> : null}</h2>
+              <h2 className={compact.title} id="report-title">{view.title}{incomplete ? <> <Badge tone="warning">{messages[locale].experience.dashboard.incomplete}</Badge></> : null}</h2>
               <p className={compact.muted}>{view.subtitle}</p>
             </div>
             {view.rows.length === 0 ? null : (
@@ -252,17 +261,25 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
               </div>
             )}
           </div>
-          {shown.data.kind === "profitAndLoss" && shown.data.incomplete ? <IncompleteRow gap={shown.data.incomplete} businessId={businessId} locale={locale} /> : null}
+          {incomplete ? (
+            <div className={compact.tight}>
+              {booksGap.status === "loading" ? null : <IncompleteRow gap={profitGap ?? booksGap.gap} businessId={businessId} locale={locale} />}
+              <p className={compact.muted}>{copy.fileIncomplete}</p>
+            </div>
+          ) : answer && answerKnown ? (
+            <div>
+              <p className={styles.answer} data-testid="report-answer">{answer.text}</p>
+              {answer.detail ? <p className={compact.muted}>{answer.detail}</p> : null}
+            </div>
+          ) : null}
           {view.rows.length === 0 ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : reportBody(view, shown.data)}
         </div>
       );
     } else body = <LoadingState label={copy.loading} />;
   }
 
-  const drillTotal = drill?.status === "ready" ? <strong>{copy.drill.total} {formatMoney(drill.totalPence)}</strong> : null;
-
   return (
-    <div className={compact.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} description={copy.description} />
 
       <div className={compact.tight}>
@@ -312,46 +329,10 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
       </div>
 
       {body && shown && view && state !== "forbidden" && state !== "error"
-        ? <section className="lh-card" aria-labelledby="report-title">{body}</section>
+        ? <section className={view.columns.length === 1 ? "lh-card lh-measure" : "lh-card"} aria-labelledby="report-title">{body}</section>
         : body}
 
-      <Sheet open={drill !== null} onClose={closeDrill} title={fill(copy.drill.title, { row: drill?.label ?? "" })}>
-        {drill?.status === "loading" ? <LoadingState label={copy.drill.loading} rows={2} /> : null}
-        {drill?.status === "error" ? (
-          <div className={compact.stack}>
-            <Notice tone="error">{copy.drill.loadError}</Notice>
-            <div className="lh-actions"><Button variant="secondary" onClick={() => void open(drill.label, drill.figure)}>{copy.drill.retry}</Button></div>
-          </div>
-        ) : null}
-        {drill?.status === "ready" ? (
-          <div className={compact.stack}>
-            <DataTable
-              compact
-              caption={fill(copy.drill.title, { row: drill.label })}
-              captionHidden
-              columns={[
-                {
-                  key: "what",
-                  header: copy.drill.description,
-                  primary: true,
-                  cell: (entry: DrillEntry) => (
-                    <span className={styles.entry}>
-                      {entry.narrative}
-                      {entry.documentHref ? <ButtonLink href={entry.documentHref} variant="quiet">{copy.drill.document}</ButtonLink> : null}
-                    </span>
-                  ),
-                },
-                { key: "date", header: copy.drill.date, hideLabelInCard: true, cell: (entry: DrillEntry) => formatDate(entry.date, locale) },
-                { key: "amount", header: copy.drill.amount, align: "end", cell: (entry: DrillEntry) => formatMoney(entry.pence) },
-              ]}
-              rows={drill.entries}
-              rowKey={(entry) => entry.id}
-              empty={drillTotal}
-              footer={drillTotal}
-            />
-          </div>
-        ) : null}
-      </Sheet>
+      {sheet}
     </div>
   );
 }

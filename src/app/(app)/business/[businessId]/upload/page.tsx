@@ -5,17 +5,19 @@ import { use, useEffect, useRef, useState } from "react";
 import { messages } from "@/i18n/config";
 import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
-import { Button, ButtonLink, EmptyState, Field, PageHeader, Select, TextInput } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, Field, PageHeader, Select, TextInput, focusFirstInvalid } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import { useIsWide } from "../_money/useIsWide";
 import { OTHER_TYPES } from "./NotAnInvoice";
 import { PaperList } from "./PaperList";
 import { queueFor, type Paper } from "./paper-queue";
+import { summaryOf } from "./paper-text";
 import paperStyles from "./papers.module.css";
 import uploadStyles from "./upload.module.css";
 import { usePageFiles } from "./usePageFiles";
 import { useUploadQueue } from "./usePaperQueue";
+import { useTouch } from "./useTouch";
 
 const ACCEPTED_FILES = ".pdf,.jpg,.jpeg,.jfif,.png,.heic,.heif,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/heif,image/tiff";
 
@@ -24,23 +26,30 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
   const { locale, hrefFor } = useUrlLocale();
   const canEdit = useCanEdit();
   const wide = useIsWide();
+  const touch = useTouch();
   const cameraInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const otherInput = useRef<HTMLInputElement>(null);
+  const otherForm = useRef<HTMLFormElement>(null);
   const { queue, state } = useUploadQueue(businessId);
-  const [otherType, setOtherType] = useState<string>(OTHER_TYPES[0]);
+  const [otherType, setOtherType] = useState<string>("other");
   const [otherOpen, setOtherOpen] = useState(false);
   const [readerOff, setReaderOff] = useState(false);
   const [paperYear, setPaperYear] = useState(() => String(new Date().getFullYear()));
+  const [yearWrong, setYearWrong] = useState(false);
   const copy = messages[locale].documents;
   const purchasesCopy = messages[locale].purchases.upload;
   const upload = messages[locale].capture.upload;
   const started = state.papers.length > 0;
+  const summary = summaryOf(state.papers, state.hold, messages[locale].capture.queue);
+  /** Nothing moves and something waits to be looked at: its own button is the one to press. */
+  const toReview = summary.progress === null && summary.review.length > 0;
+  const yearFine = () => { const fine = /^\d{4}$/.test(paperYear.trim()); setYearWrong(!fine); return fine; };
 
   // A link can ask for another kind of paper straight away.
   useEffect(() => { if (new URLSearchParams(window.location.search).get("paper") === "other") setOtherOpen(true); }, []);
 
-  // Whether the reader on the owner's computer is answering.
+  // Whether the reader is answering.
   useEffect(() => {
     let active = true;
     void fetch(`/api/businesses/${businessId}/reader-status`).then(async (response) => {
@@ -75,28 +84,32 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
   }, []);
 
   if (!canEdit) return (
-    <div className={`${styles.page} ${styles.narrow}`}>
+    <div className="lh-page">
       <PageHeader title={copy.title} />
       <EmptyState title={upload.readOnlyTitle} body={upload.readOnlyBody} action={<ButtonLink variant="secondary" href={`${hrefFor(`/business/${businessId}/documents`)}`}>{copy.seeDocuments}</ButtonLink>} />
     </div>
   );
 
   return (
-    <div className={`${styles.page} ${styles.narrow}`}>
+    <div className="lh-page">
       <PageHeader title={copy.title} />
-      <section className={started ? uploadStyles.addMore : uploadStyles.drop} aria-labelledby={started ? undefined : "drop-title"} data-testid="upload-drop">
+      <section className={`lh-measure ${started ? uploadStyles.addMore : uploadStyles.drop}`} aria-label={started ? undefined : copy.title} data-testid="upload-drop">
         {started ? null : (
           <>
-            <svg className={uploadStyles.dropIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <h2 className={uploadStyles.dropTitle} id="drop-title">{wide ? upload.drop : upload.dropPhone}</h2>
+            {wide ? (
+              <>
+                <svg className={uploadStyles.dropIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <h2 className={uploadStyles.dropTitle}>{upload.drop}</h2>
+              </>
+            ) : null}
             <p className={uploadStyles.dropText}>{upload.dropHint}</p>
           </>
         )}
         <input ref={cameraInput} hidden aria-label={copy.cameraLabel} type="file" accept="image/*" capture="environment" onChange={(event) => take(event.currentTarget)} />
         <input ref={filesInput} hidden aria-label={copy.fileLabel} type="file" multiple accept={`${ACCEPTED_FILES},.csv,text/csv`} onChange={(event) => take(event.currentTarget)} />
         <div className={uploadStyles.dropActions}>
-          <Button variant={wide || started ? "secondary" : "primary"} onClick={() => cameraInput.current?.click()}>{copy.cameraAction}</Button>
-          <Button variant={wide && !started ? "primary" : "secondary"} onClick={() => filesInput.current?.click()}>{copy.chooseAction}</Button>
+          {touch ? <Button variant={toReview ? "secondary" : "primary"} onClick={() => cameraInput.current?.click()}>{copy.cameraAction}</Button> : null}
+          <Button variant={touch || started ? "secondary" : "primary"} onClick={() => filesInput.current?.click()}>{copy.chooseAction}</Button>
         </div>
         {started ? null : <p className={uploadStyles.small}>{upload.tips}</p>}
         {readerOff && !started ? <p className={uploadStyles.small}>{upload.readerOffNote}</p> : null}
@@ -104,22 +117,25 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
       {started ? (
         <PaperList
           businessId={businessId} papers={state.papers} hold={state.hold} signedOut={state.signedOut} queue={queue}
-          onTakeAnother={wide ? undefined : () => cameraInput.current?.click()} onChooseAnother={() => filesInput.current?.click()}
+          onTakeAnother={touch ? () => cameraInput.current?.click() : undefined} onChooseAnother={() => filesInput.current?.click()}
         />
       ) : null}
-      <details className={uploadStyles.fold} open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
+      <details className={`lh-measure ${uploadStyles.fold}`} open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
         <summary>{upload.otherSummary}</summary>
-        <div className={`lh-card ${styles.stack}`}>
+        <form ref={otherForm} noValidate className={`lh-card ${styles.stack}`} onSubmit={(event) => event.preventDefault()}>
           <p className={styles.muted}>{purchasesCopy.typeHint}</p>
           <Field label={upload.otherType}>
             {(control) => <Select {...control} value={otherType} onChange={(event) => setOtherType(event.target.value)}>{OTHER_TYPES.map((type) => <option key={type} value={type}>{purchasesCopy.types[type]}</option>)}</Select>}
           </Field>
-          <Field label={purchasesCopy.yearLabel} error={/^\d{4}$/.test(paperYear.trim()) ? undefined : copy.metadataError}>
-            {(control) => <TextInput {...control} inputMode="numeric" autoComplete="off" enterKeyHint="done" maxLength={4} value={paperYear} onChange={(event) => setPaperYear(event.target.value)} />}
+          <Field label={purchasesCopy.yearLabel} error={yearWrong ? upload.yearError : undefined}>
+            {(control) => <TextInput {...control} inputMode="numeric" autoComplete="off" enterKeyHint="done" maxLength={4} value={paperYear} onBlur={yearFine} onChange={(event) => { setPaperYear(event.target.value); setYearWrong(false); }} />}
           </Field>
           <input ref={otherInput} hidden aria-label={upload.otherLabel} type="file" accept={ACCEPTED_FILES} data-testid="other-files" onChange={(event) => take(event.currentTarget, { type: otherType, year: paperYear.trim() })} />
-          <div><Button variant="secondary" onClick={() => { if (/^\d{4}$/.test(paperYear.trim())) otherInput.current?.click(); }}>{upload.otherAction}</Button></div>
-        </div>
+          <div><Button variant="secondary" onClick={() => {
+            if (yearFine()) otherInput.current?.click();
+            else requestAnimationFrame(() => { if (otherForm.current) focusFirstInvalid(otherForm.current); });
+          }}>{upload.otherAction}</Button></div>
+        </form>
       </details>
       {dragging ? <div className={paperStyles.dropPage} aria-hidden="true">{upload.dropNow}</div> : null}
     </div>

@@ -18,7 +18,8 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByRole("heading", { name: "No projects yet" })).toBeVisible();
 
     // An empty name is the field's own error and the input gets focus; nothing is sent.
-    await page.getByRole("button", { name: "Submit request" }).click();
+    await page.getByRole("button", { name: "Ask for a project" }).click();
+    await page.getByRole("button", { name: "Ask for it" }).click();
     const nameField = page.getByLabel("Project name");
     await expect(nameField).toHaveAttribute("aria-invalid", "true");
     await expect(nameField).toBeFocused();
@@ -26,12 +27,15 @@ for (const viewport of VIEWPORTS) {
 
     const projectName = `North region ${stamp}`;
     await nameField.fill(projectName);
-    await page.getByRole("button", { name: "Submit request" }).click();
+    await page.getByRole("button", { name: "Ask for it" }).click();
     const row = page.locator("li.project-row").filter({ hasText: projectName });
     await expect(row.getByRole("heading", { name: projectName, exact: true })).toBeVisible();
     await expect(row.locator(".project-status")).toHaveText("Pending approval");
     await expect(row).toContainText(/Asked on \d{1,2} [A-Z][a-z]{2} \d{4}/);
     await expect(page.getByText("Request sent for")).toBeVisible();
+    // The form closes once it is sent, and opens empty for the next one.
+    await expect(nameField).toHaveCount(0);
+    await page.getByRole("button", { name: "Ask for a project" }).click();
     await expect(nameField).toHaveValue("");
 
     // No raw timestamp is ever printed.
@@ -48,8 +52,9 @@ test("projects: an accountant sees the read-only notice and no way to ask", asyn
   await signIn(owner, `projects-owner-${stamp}@example.com`);
   const businessId = await createApprovedBusiness(browser, owner, "Projects Read Only");
   await owner.goto(`/business/${businessId}/projects?locale=en`);
+  await owner.getByRole("button", { name: "Ask for a project" }).click();
   await owner.getByLabel("Project name").fill("Visible to the accountant");
-  await owner.getByRole("button", { name: "Submit request" }).click();
+  await owner.getByRole("button", { name: "Ask for it" }).click();
   await expect(owner.locator("li.project-row").filter({ hasText: "Visible to the accountant" })).toBeVisible(firstCompile);
 
   const email = `projects-accountant-${stamp}@example.com`;
@@ -68,7 +73,7 @@ test("projects: an accountant sees the read-only notice and no way to ask", asyn
   await accountant.goto(`/business/${businessId}/projects?locale=en`);
   await expect(accountant.getByText("You can see the projects, but your role (Accountant) cannot ask for a new one.")).toBeVisible(firstCompile);
   await expect(accountant.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
-  await expect(accountant.getByRole("button", { name: "Submit request" })).toHaveCount(0);
+  await expect(accountant.getByRole("button", { name: /^Ask for/ })).toHaveCount(0);
   await expect(accountant.getByLabel("Project name")).toHaveCount(0);
   await ownerContext.close();
   await accountantContext.close();

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export interface NoticeProps { tone: "error" | "success" | "warning" | "info"; title?: string; children: ReactNode; action?: ReactNode }
 
-const ICONS: Record<NoticeProps["tone"], string> = {
+export const ICONS: Record<NoticeProps["tone"], string> = {
   error: "M12 3l10 18H2zM12 10v5M12 18v.01",
   success: "M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6",
   warning: "M12 3l10 18H2zM12 10v5M12 18v.01",

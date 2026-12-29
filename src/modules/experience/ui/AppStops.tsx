@@ -39,13 +39,17 @@ export function AppStops({ businessId, locale }: { businessId: string; locale: S
                 <p className={styles.text}>{stop.body}</p>
                 <div className={styles.stopLinks}>
                   <ButtonLink external href={stop.guidanceUrl}>{t(locale, "stops.official")}</ButtonLink>
-                  {stop.handoffHref.startsWith("/api/")
-                    ? <ButtonLink href={stop.handoffHref} download>{t(locale, "stops.handoffDownload")}</ButtonLink>
-                    : <ButtonLink href={localeHref(stop.handoffHref, locale)}>{t(locale, "stops.handoff")}</ButtonLink>}
                 </div>
               </li>
             ))}
           </ul>
+        ) : null}
+        {stops ? (
+          <div className={styles.stopLinks}>
+            {[...new Set(stops.map((stop) => stop.handoffHref))].map((href) => href.startsWith("/api/")
+              ? <ButtonLink key={href} href={href} download>{t(locale, "stops.handoffDownload")}</ButtonLink>
+              : <ButtonLink key={href} href={localeHref(href, locale)}>{t(locale, "stops.handoff")}</ButtonLink>)}
+          </div>
         ) : null}
         <p className={styles.muted}>{t(locale, "stops.note")}</p>
       </div>

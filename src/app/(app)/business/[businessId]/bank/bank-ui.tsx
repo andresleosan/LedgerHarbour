@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, ErrorState, LoadingState, Notice } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import compact from "../calendar/compact.module.css";
 import type { Copy, Load } from "./bank-shared";
 
 /**
@@ -32,7 +33,7 @@ export function Disclosure({ id, headingId, title, count, level = 2, forceOpen =
     <details className="lh-disclosure" id={id} ref={ref} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span className={styles.summaryHead}>
-          <Heading className={styles.subTitle} id={headingId}>{title}</Heading>
+          <Heading className={compact.foldTitle} id={headingId}>{title}</Heading>
           {count ? <span className={styles.summaryCount}>{count}</span> : null}
         </span>
       </summary>

@@ -12,19 +12,21 @@ test("adds, claims, and removes a platform administrator", async ({ browserWithD
   try {
     await signIn(admin, "platform-admin@example.com");
     await admin.goto("/admin/administrators");
-    const addForm = admin.locator("form").filter({ has: admin.getByRole("button", { name: "Add platform administrator" }) });
+    await admin.locator("summary", { hasText: "Add platform administrator" }).click();
+    const addForm = admin.locator("form").filter({ has: admin.getByRole("button", { name: "Add", exact: true }) });
     // Empty fields are refused next to the field and nothing is sent.
-    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await addForm.getByRole("button", { name: "Add", exact: true }).click();
     await expect(addForm.getByText("Enter an email address.")).toBeVisible();
     await addForm.getByLabel("Email").fill(email);
-    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await addForm.getByRole("button", { name: "Add", exact: true }).click();
     await expect(addForm.getByText("Write a reason.")).toBeVisible();
     await addForm.getByLabel("Reason").fill("Final operator onboarding");
-    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await addForm.getByRole("button", { name: "Add", exact: true }).click();
     await expectToast(admin, "Action saved.");
     await expect(addForm.getByLabel("Email")).toHaveValue("");
-    const record = admin.getByRole("row").filter({ hasText: email });
-    await expect(record).toContainText("Active");
+    const record = admin.getByRole("listitem").filter({ hasText: email });
+    await expect(record.getByRole("button", { name: `Remove ${email}` })).toBeVisible();
+    await expect(record).not.toContainText("Inactive");
     await expect(record).toContainText("Has not signed in yet");
 
     await signIn(addedAdmin, email);

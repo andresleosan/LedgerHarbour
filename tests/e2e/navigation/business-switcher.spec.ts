@@ -27,15 +27,15 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
 
   await page.goto("/portfolio");
   await expect(page.getByRole("heading", { name: "My businesses", exact: true })).toBeVisible();
-  await expect(page.getByRole("article", { name: new RegExp(firstName) })).toBeVisible();
-  await expect(page.getByRole("article", { name: new RegExp(secondName) })).toBeVisible();
-  const inactiveCard = page.getByRole("article", { name: new RegExp(inactiveName) });
+  await expect(page.getByRole("listitem").filter({ hasText: firstName })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: secondName })).toBeVisible();
+  const inactiveCard = page.getByRole("listitem").filter({ hasText: inactiveName });
   await expect(inactiveCard).toContainText("Inactive");
   await expect(inactiveCard.getByRole("link")).toHaveCount(0);
   // No business is open on the portfolio, so no business page is offered and none is picked for the user.
   await expect(page.locator('.shell-sidebar-nav [data-nav-key="upload"]')).toHaveCount(0);
 
-  await page.getByRole("article", { name: new RegExp(firstName) }).getByRole("link").click();
+  await page.getByRole("listitem").filter({ hasText: firstName }).getByRole("link").click();
   await expect(page).toHaveURL(`/business/${firstId}?locale=en`);
   await expect(page.getByRole("heading", { name: firstName })).toBeVisible();
 

@@ -1,4 +1,5 @@
 import { messages } from "../../i18n/config";
+import { periodLabel } from "../experience/ui/period-label";
 import { emptyRegistration, type InboxItem, type InboxSource, type Registration } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import type { FilingDeps } from "./deps";
@@ -22,8 +23,9 @@ export function createFilingInboxSource(resolve: () => Promise<FilingDeps> | Fil
       for (const stored of latest.values()) {
         const pack = await withEffectiveStatus(deps, stored);
         const href = `/business/${businessId}/filings?pack=${pack.id}`;
-        const title = `${pack.kind.replace(/_/g, " ")} ${pack.periodKey}`;
-        const titleEs = `${messages.es.filings.kinds[pack.kind]} ${pack.periodKey}`;
+        const named = (locale: "en" | "es") => [messages[locale].filings.kinds[pack.kind], periodLabel(pack.kind, pack.periodKey, locale)].filter(Boolean).join(", ");
+        const title = named("en");
+        const titleEs = named("es");
         if (pack.status === "draft") {
           items.push({ id: `filing-draft-${pack.id}`, kind: "filing_draft", title: `Check and approve: ${title}`, why: "The figures are prepared from your books and wait for your check.", ifSkipped: "Nothing is filed for you, so the filing date can pass.", es: { title: `Revisar y aprobar: ${titleEs}`, why: "Las cifras salen de tus libros y esperan a que las revises.", ifSkipped: "Aquí no se presenta nada por ti: la fecha puede pasar." }, href, urgency: 2, dueDate: pack.payByDate });
         } else if (pack.status === "invalid") {

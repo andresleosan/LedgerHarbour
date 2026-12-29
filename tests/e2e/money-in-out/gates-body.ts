@@ -119,6 +119,7 @@ export function registerMoneyGates(viewport: GateViewport) {
   stateGate("movements, one row in edit mode", async (page) => {
     await go(page, "/movements");
     await page.locator("[data-row-for]").filter({ hasText: "Rent January" }).click({ timeout: 90_000 });
+    await page.getByRole("button", { name: /^Edit Rent January/ }).click();
     await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   });
   stateGate("import, after a file is previewed", async (page) => {

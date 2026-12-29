@@ -24,7 +24,9 @@ import {
   type FirebaseMailResult,
 } from "@/modules/auth/firebase-client";
 import { messages } from "@/i18n/config";
+import { resolveNextPath } from "@/modules/auth/post-login-next";
 import EntryShell from "@/ui/entry/EntryShell";
+import entry from "@/ui/entry/entry.module.css";
 import { Button, ButtonLink, Field, Notice, PageHeader, TextInput, focusFirstInvalid, readDraft, writeDraft } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 import { authErrorKey, authErrorTarget, type AuthErrorKey } from "./auth-error-key";
@@ -83,7 +85,7 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
   }, []);
 
   useEffect(() => {
-    if (authMode !== "firebase" || mode !== "login" || !apiKey || !authDomain || !projectId || !appId) return;
+    if (authMode !== "firebase" || !apiKey || !authDomain || !projectId || !appId) return;
     let cancelled = false;
 
     void getFirebaseGoogleRedirectResult({ apiKey, authDomain, projectId, appId })
@@ -301,10 +303,15 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
   };
 
   const sent = registered?.mail === "sent";
-  const title = sent ? registerCopy.checkEmailTitle : (isLogin ? loginCopy.title : registerCopy.title);
+  // On the way to an invitation: the only page `next` may name.
+  const invited = resolveNextPath(searchParams.get("next") ?? undefined) !== null;
+  const formTitle = isLogin
+    ? (invited ? loginCopy.inviteTitle : loginCopy.title)
+    : (invited && !registered ? registerCopy.inviteTitle : registerCopy.title);
+  const title = sent ? registerCopy.checkEmailTitle : formTitle;
   const description = registered
     ? (sent ? interpolate(registerCopy.checkEmailBody, registered.email) : undefined)
-    : (isLogin ? loginCopy.description : registerCopy.description);
+    : invited ? copy.inviteDescription : (isLogin ? undefined : registerCopy.description);
   const canResend = isFirebase && Boolean(firebaseConfig) && !isDeterministicFirebaseTest;
   const resendButton = (
     <Button variant="secondary" busy={busy === "resend"} busyLabel={copy.resendBusy} disabled={busy !== null} onClick={() => void handleResend()}>
@@ -312,8 +319,28 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
     </Button>
   );
 
+  const googleButton = (
+    <Button
+      fullWidth
+      busy={busy === "google"}
+      busyLabel={loginCopy.googleBusy}
+      disabled={busy !== null}
+      onClick={() => void handleGoogleSignIn()}
+    >
+      {loginCopy.googleAction}
+    </Button>
+  );
+  const divider = <div className={styles.divider} aria-hidden="true">{copy.separator}</div>;
+  const aside = isLogin || invited ? undefined : (
+    <ul className={entry.panelList}>
+      {messages[locale].landing.capabilities.map((capability) => (
+        <li key={capability.title}><strong>{capability.title}</strong>{capability.description}</li>
+      ))}
+    </ul>
+  );
+
   return (
-    <EntryShell layout="auth">
+    <EntryShell layout="auth" aside={aside}>
       <PageHeader title={title} description={description} />
       {registered ? (
         <div className={styles.result}>
@@ -326,6 +353,7 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
       ) : (
         // post: sent by the browser before the page listens, a form with no method puts the email and password in the address.
         <form ref={formRef} method="post" className={styles.form} onSubmit={handleEmailSubmit} noValidate aria-busy={busy !== null ? true : undefined}>
+          {isLogin ? null : <>{googleButton}{divider}</>}
           <Field label={isLogin ? loginCopy.emailLabel : registerCopy.emailLabel} error={emailError}>
             {(control) => (
               <TextInput
@@ -395,31 +423,16 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
           >
             {isLogin ? loginCopy.emailAction : registerCopy.emailAction}
           </Button>
-          {isLogin && (
-            <>
-              <div className={styles.divider} aria-hidden="true">{copy.separator}</div>
-              <Button
-                fullWidth
-                busy={busy === "google"}
-                busyLabel={loginCopy.googleBusy}
-                disabled={busy !== null}
-                onClick={() => void handleGoogleSignIn()}
-              >
-                {loginCopy.googleAction}
-              </Button>
-            </>
-          )}
+          {isLogin ? <>{divider}{googleButton}</> : null}
         </form>
       )}
       <div className={styles.footer}>
-        {isLogin ? null : <p className={styles.note}>{registerCopy.nextStep}</p>}
-        {!isLogin && !registered ? (
-          <p>
-            {registerCopy.googlePrompt}{" "}
-            <Link href={hrefFor("/login")}>{registerCopy.googleAction}</Link>
-          </p>
-        ) : null}
-        {registered ? null : (
+        {registered ? null : isLogin && invited ? (
+          <>
+            <p>{loginCopy.registerPrompt}</p>
+            <ButtonLink href={hrefFor("/register")} variant="secondary" fullWidth>{loginCopy.registerAction}</ButtonLink>
+          </>
+        ) : (
           <p>
             {isLogin ? loginCopy.registerPrompt : registerCopy.loginPrompt}{" "}
             <Link href={hrefFor(isLogin ? "/register" : "/login")}>

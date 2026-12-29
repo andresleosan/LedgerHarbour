@@ -72,10 +72,10 @@ export function createSalesInboxSource(resolve: () => SalesDependencies): InboxS
       for (const { invoice, outstandingPence } of await unpaidInvoicesAt(deps, businessId, today)) {
         if (!invoice.dueDate || invoice.dueDate >= today) continue;
         items.push({
-          id: `sales-overdue-${invoice.id}`, kind: "sales_invoice_overdue", title: `${formatSerial(invoice)} from ${invoice.customerName} is overdue`,
+          id: `sales-overdue-${invoice.id}`, kind: "sales_invoice_overdue", title: `${invoice.customerName} has not paid ${formatSerial(invoice)}`,
           why: `${poundsText(outstandingPence)} was due on ${invoice.dueDate} and has not been received.`,
           ifSkipped: "The money stays out of your bank and the year-end list of unpaid customers will include it.",
-          es: { title: `${formatSerial(invoice)} de ${invoice.customerName} está sin cobrar y ya venció`, why: `${poundsText(outstandingPence)} vencían el ${invoice.dueDate} y no han llegado.`, ifSkipped: "El dinero no entra en tu banco y saldrá en la lista de clientes que deben al cierre del año." },
+          es: { title: `${invoice.customerName} no ha pagado ${formatSerial(invoice)}`, why: `${poundsText(outstandingPence)} vencían el ${invoice.dueDate} y no han llegado.`, ifSkipped: "El dinero no entra en tu banco y saldrá en la lista de clientes que deben al cierre del año." },
           href: `/business/${businessId}/sales/invoices/${invoice.id}`, urgency: 2, dueDate: invoice.dueDate,
         });
       }

@@ -36,6 +36,7 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await api(page, `${base}/payroll/runs/${run.id}/post`, "POST", {});
   // Not paid yet, the year end calls each payment what it is.
   await page.goto(`/business/${businessId}/year-end?locale=es`);
+  await page.locator(`#checks [id^="check-unpaid_"] button[aria-expanded]`).first().click(firstCompile);
   for (const what of ["Pago", "Impuesto", "Seguridad social"]) await expect(page.getByText(`${what} de la nómina de marzo de ${year}`).first()).toBeAttached(firstCompile);
   await expect(page.getByText(/ITIS \d|Contributions \d|Pay run \d/)).toHaveCount(0);
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
@@ -68,7 +69,7 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
 
   // Cancelling says where the payment is undone, and there it can be.
   await page.goto(`/business/${businessId}/payroll?locale=es`);
-  await page.getByText("En tus libros", { exact: true }).click(firstCompile);
+  await page.getByRole("button", { name: /En tus libros$/ }).click(firstCompile);
   const cancel = async () => { await page.getByRole("button", { name: "Cancelar esta nómina" }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Cancelar esta nómina" }).click(); };
   await cancel();
   await expect(page.getByText(/Deshaz ese pago primero en Movimientos/)).toBeVisible();
@@ -100,7 +101,6 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await api(page, `${base}/payroll/runs`, "POST", month);
   await page.goto(`/business/${businessId}/payroll?locale=es`);
   await page.getByRole("button", { name: "Añadir a mis libros" }).first().click(firstCompile);
-  await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
   await expect(page.getByText("Ya hay una nómina de ese mes en tus libros")).toBeVisible();
   await expect(page.getByRole("button", { name: "No, es otro pago" })).toBeVisible();
   // One answer to give: the button that asked is gone.
@@ -110,7 +110,7 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await expect(page.getByText("Cancelada", { exact: true })).toBeVisible();
   const { runs } = await api<{ runs: Array<{ id: string; status: string }> }>(page, `${base}/payroll/runs`, "GET");
   expect(runs.map((one) => [one.id === run.id, one.status])).toEqual([[true, "posted"], [false, "void"]]);
-  await expect(page.getByText(/^(En tus libros|Cancelada)$/)).toHaveText(["En tus libros", "Cancelada"]);
+  await expect(page.locator('li[id^="run-"]')).toContainText(["En tus libros", "Cancelada"]);
 
   // Nor does the summary of another payroll add that month again without asking.
   await page.getByText("¿Ya haces la nómina en otro sitio?").click();

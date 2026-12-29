@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -7,8 +8,9 @@ import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence } from "@/modules/accounting/money";
 import type { PaymentLineChoice } from "@/modules/invoices/invoice-service";
+import { dueText } from "@/ui/due-text";
 import { formatDate, formatMoney } from "@/ui/format";
-import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, todayIso, useConfirm, useToast } from "@/ui/primitives";
 import { useIsWide } from "../../_money/useIsWide";
 import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -17,19 +19,20 @@ import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { inYourFavour, lacksPayment } from "../_components/invoice-text";
+import { NO_PAYMENT, PaymentQuestion, type PaymentDraft } from "../_components/PaymentQuestion";
 import { useBankLine } from "../_components/useBankLine";
 import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
-import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
+import { answerFromStored, isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, paymentFrom, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { InvoiceSummary } from "./InvoiceSummary";
-import { PaymentStep } from "./PaymentStep";
 import { ReviewFields } from "./ReviewFields";
+import { SeePaper } from "./SeePaper";
 import styles from "./review.module.css";
 import {
   codingMessageFor, fill, gstExtras, gstMessageFor, ISO_DAY, invoiceDescription, messageForError, MIN_APPROVAL_CONFIDENCE, paymentMessageFor, penceOf, REQUIRED_FIELDS,
-  type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type MoneyAccount, type Payment, type PaymentChoice, type ReviewPayload,
+  type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type MoneyAccount, type Payment, type ReviewPayload,
 } from "./review-shared";
 
 type BusyAction = "save" | "payment" | "void" | "correct" | null;
@@ -76,10 +79,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [hasAnyYear, setHasAnyYear] = useState(true);
   // null: the payment step is closed; "approve" asks it before approving, "change" after approval.
   const [paymentStep, setPaymentStep] = useState<"approve" | "change" | null>(null);
-  const [choice, setChoice] = useState<PaymentChoice>("");
-  const [accountId, setAccountId] = useState("");
-  const [paidOn, setPaidOn] = useState("");
-  const [amount, setAmount] = useState("");
+  const [payment, setPayment] = useState<PaymentDraft>(NO_PAYMENT);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [reasons, setReasons] = useState<ApprovalReason[]>([]);
   const [reasonsVersion, setReasonsVersion] = useState(0);
@@ -101,6 +101,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     try { const stored = window.localStorage.getItem(`lh-paper:${invoiceId}`); if (isPaperParam(stored)) setStoredPaper(stored); } catch { /* private mode */ }
   }, [invoiceId]);
   const formRef = useRef<HTMLFormElement>(null);
+  /** Everything beside the paper: the payment is out of the form. */
+  const columnRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const focusAfterRender = useRef<string | null>(null);
   const readOnly = !canEdit || forbidden;
@@ -211,8 +213,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       return;
     }
     focusAfterRender.current = null;
-    const target = key === "heading" ? document.getElementById("payment-title") : formRef.current?.querySelector<HTMLElement>(`[data-focus-key="${key}"]`);
+    const target = key === "heading" ? document.getElementById("payment-title") : key === "question" ? document.getElementById("payment-question") : columnRef.current?.querySelector<HTMLElement>(`[data-focus-key="${key}"]`);
     target?.focus();
+    if (key === "question") target?.scrollIntoView({ block: "nearest" });
   });
   useEffect(() => { if (invalidTick > 0 && formRef.current) focusFirstInvalid(formRef.current); }, [invalidTick]);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "nearest" }); }, [error]);
@@ -275,17 +278,26 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const activeAccounts = accounts.filter((account) => account.isActive);
   const canPayFromAccount = activeAccounts.length > 0 && hasOpenYear;
 
-  /** Opens the payment question, pre-filled with the stored payment or the invoice's own date and (in pounds) total. */
-  const openPayment = (step: "approve" | "change", preset: PaymentChoice) => {
+  const paymentStatus = payload?.invoice.paymentStatus ?? null;
+  /** A receipt approved without saying how it was paid. */
+  const paymentMissing = payload ? lacksPayment(payload.invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
+  const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
+  const paperDay = ISO_DAY.test(values.invoiceDate ?? "") ? values.invoiceDate : "";
+  /** One owed is paid now; a receipt, or a paper being approved, was paid on its own date. */
+  const paymentProposal = (step: "approve" | "change") => ({
+    paidOn: step === "change" && paymentStatus === "unpaid" && !paymentMissing ? todayIso() : paperDay,
+    amount: !notInPounds && totalPence !== null && totalPence > 0 ? formatPence(totalPence) : "",
+  });
+
+  /** Opens the payment question with the stored payment, or with the only account there is. */
+  const openPayment = (step: "approve" | "change") => {
     const invoice = payload?.invoice;
-    const stored = invoice?.paymentStatus === "paid";
-    const inPounds = (values.currencyReference ?? "").trim().toUpperCase() === "GBP";
-    const totalText = totalPence !== null && totalPence > 0 ? formatPence(totalPence) : "";
-    setChoice(preset === "paid" && !canPayFromAccount ? "" : preset);
-    setAccountId(stored ? invoice?.paidAccountId ?? "" : "");
-    setPaidOn(stored ? invoice?.paidOn ?? "" : ISO_DAY.test(values.invoiceDate ?? "") ? values.invoiceDate : "");
-    setAmount(stored ? invoice?.amountDebited ?? "" : inPounds ? totalText : "");
+    const only = step === "change" && paymentStatus === "unpaid" && canPayFromAccount && activeAccounts.length === 1 ? activeAccounts[0] : null;
+    if (step === "change" && (paymentStatus === "paid" || paymentStatus === "paid_privately")) {
+      setPayment({ answer: answerFromStored(paymentStatus, accounts.find((account) => account.id === invoice?.paidAccountId)), accountId: invoice?.paidAccountId ?? "", paidOn: invoice?.paidOn ?? "", amount: invoice?.amountDebited ?? "" });
+    } else setPayment(only ? { answer: only.kind === "cash" ? "cash" : "account", accountId: only.id, ...paymentProposal(step) } : NO_PAYMENT);
     setPaymentError(null); setError(null); setCodingError(null);
+    focusAfterRender.current = "question";
     setPaymentStep(step);
   };
 
@@ -296,7 +308,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
 
   const startApprove = async () => {
     if (needsSaveBeforeApprove && !await save({ quiet: true, approving: true })) return;
-    openPayment("approve", "");
+    openPayment("approve");
   };
 
   /** The fields the server refused at approval, each with the words for why. */
@@ -310,11 +322,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   const paymentPayload = (): Payment | null => {
-    if (choice === "") { setPaymentError(copy.paymentRequired); return null; }
-    if (choice !== "paid") return { status: choice };
-    const pence = penceOf(amount);
-    if (!accountId || !ISO_DAY.test(paidOn) || pence === null || pence <= 0) { setPaymentError(copy.paymentInvalid); return null; }
-    return { status: "paid", accountId, paidOn, amountDebited: formatPence(pence) };
+    const answer = paymentFrom(payment.answer, payment.accountId, payment.paidOn, payment.amount);
+    if (typeof answer !== "string") return answer;
+    setPaymentError(answer === "choose" ? copy.paymentRequired : copy.paymentInvalid);
+    return null;
   };
 
   /** What of the bank pays it now: said to be paid, it may have been matched with a movement, and then it is not changed but taken off. */
@@ -325,8 +336,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const submitPayment = async () => {
     if (!payload || paymentStep === null) return;
     setError(null); setCodingError(null); setPaymentError(null);
-    const payment = paymentPayload();
-    if (payment === null) return;
+    const answered = paymentPayload();
+    if (answered === null) return;
     const approving = paymentStep === "approve";
     let stored = payload.invoice;
     if (approving && needsSaveBeforeApprove) {
@@ -339,12 +350,12 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       const send = (answer: Payment) => approving
         ? fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve", payment: answer }) })
         : fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
-      let response = await send(payment);
+      let response = await send(answered);
       let result = await response.json() as Invoice & ApiError;
       if (!response.ok && result.lines) {
-        const bankLine = await askBankLine(result.lines, payment, !approving);
+        const bankLine = await askBankLine(result.lines, answered, !approving);
         if (bankLine === null) return;
-        response = await send({ ...payment, bankLine } as Payment);
+        response = await send({ ...answered, bankLine } as Payment);
         result = await response.json() as Invoice & ApiError;
       }
       if (!response.ok) {
@@ -455,30 +466,19 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   const invoice = payload?.invoice;
-  const paymentStatus = invoice?.paymentStatus ?? null;
   const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
   const paidPence = penceOf(invoice?.amountDebited);
   const bankLinesPence = payload?.payment?.bankLinesPence ?? 0;
   /** In how many payments. */
   const bankLines = (payload?.payment as { bankLines?: number } | undefined)?.bankLines ?? 0;
-  const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(bankLines > 1 ? copy.paymentPaidParts : copy.paymentPaidSummary, { count: bankLines, account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
     : bankLinesPence > 0 ? fill(copy.paymentPartSummary, { paid: formatMoney(bankLinesPence) })
     : invoice && inYourFavour(invoice) ? copy.stateInYourFavour : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
-  const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
+  const due = paymentStatus === "unpaid" && !paymentMissing && invoice && !inYourFavour(invoice) && ISO_DAY.test(invoice.dueDate ?? "") ? dueText(invoice.dueDate!, todayIso(), locale) : null;
 
-  const paymentStepView = paymentStep === null ? null : (
-    <PaymentStep
-      copy={copy} step={paymentStep} choice={choice} onChoice={(next) => { setChoice(next); setPaymentError(null); }}
-      accountId={accountId} onAccountId={setAccountId} paidOn={paidOn} onPaidOn={setPaidOn} amount={amount} onAmount={setAmount}
-      accounts={accounts} canPayFromAccount={canPayFromAccount} notInPounds={notInPounds} paymentError={paymentError} busy={busy === "payment"}
-      accountsSettingsHref={hrefFor(`/business/${businessId}/settings/accounts`)} onSubmit={() => void submitPayment()} onCancel={cancelPayment}
-    />
-  );
-
-  const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : copy.reviewTitleUnknown;
-  const stateBadge = voided ? <Badge tone="neutral">{discarded ? copy.badgeDiscarded : copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
+  const title = invoice?.supplier || copy.reviewTitleUnknown;
+  const stateBadge = voided ? <Badge tone="neutral">{discarded ? copy.badgeDiscarded : copy.badgeVoided}</Badge> : approved ? copy.inBooks : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
   const anyBusy = busy !== null;
   // LH-082 (AUT-4): entered by the reader by itself, as the invoices list says.
   const autoApproved = approved && invoice?.approvedBy === "reader";
@@ -504,11 +504,39 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     <Button variant="quiet" onClick={() => router.replace(urlWith({ view: null, mode: null }))}>{messages[locale].capture.review.guided}</Button>
   ) : null;
 
+  const paymentQuestion = paymentStep === null ? null : (
+    <div className={moneyStyles.stack} id="payment-step">
+      <h3 className={`${moneyStyles.subTitle} ${styles.question}`} id="payment-question" tabIndex={-1}>{copy.paymentQuestion}</h3>
+      {!canPayFromAccount ? <p className={moneyStyles.muted}>{copy.noAccountsHint} <Link href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.accountsSettingsLink}</Link></p> : null}
+      <PaymentQuestion
+        name="payment-choice" labelledBy="payment-question" value={payment} onChange={(next) => { setPayment(next); setPaymentError(null); }} accounts={accounts} canPayFromAccount={canPayFromAccount}
+        offerUnpaid={paymentStep === "approve" ? chosenPaper !== "receipt" : paymentStatus !== "unpaid"} proposal={paymentProposal(paymentStep)} paperDay={paperDay} foreign={notInPounds} error={paymentError} disabled={busy === "payment"}
+      />
+      <div className="lh-actions">
+        <Button variant="primary" busy={busy === "payment"} onClick={() => void submitPayment()}>{paymentStep === "approve" ? copy.confirmApprove : copy.savePayment}</Button>
+        <Button variant="secondary" disabled={busy === "payment"} onClick={cancelPayment}>{copy.cancel}</Button>
+      </div>
+    </div>
+  );
+  const paidAlready = paymentStatus !== "unpaid" && paymentStatus !== null;
+  const kindName = chosenPaper === "credit_note" ? copy.kindCreditNote : chosenPaper === "receipt" ? messages[locale].capture.papers.receipt : copy.kindInvoice;
+  const paperUrl = payload ? `${payload.documentDownloadUrl}${payload.documentDownloadUrl.includes("?") ? "&" : "?"}inline=1` : "";
+  const seePaper = payload && !wide ? (
+    <SeePaper src={paperUrl} mimeType={payload.document.originalMimeType} label={fill(copy.originalAlt, { name: payload.document.originalFileName })} downloadUrl={payload.documentDownloadUrl} />
+  ) : null;
+  // LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone.
+  const readerNotes = payload && !settled && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
+    <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings, chosenPaper).join(". ")}</Notice>
+  ) : null;
+  const errorNotice = error ? <div ref={errorRef}><Notice tone="error">{error}</Notice></div> : null;
+
   return (
-    <div className={moneyStyles.page}>
+    <div className="lh-page" data-wide>
       {bankLineDialog}
-      <PageHeader title={title} description={invoice ? invoiceDescription(invoice, locale) || undefined : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }} />
-      {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}{autoApproved ? <> <span data-testid="review-auto-approved"><Badge tone="neutral">{messages[locale].capture.list.autoApproved}</Badge></span></> : null}</div> : null}
+      <PageHeader
+        title={title} description={invoice ? [kindName, invoiceDescription(invoice, locale)].filter(Boolean).join(" · ") : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }}
+        status={invoice ? <span data-testid="review-state">{stateBadge}{autoApproved ? <> <span data-testid="review-auto-approved"><Badge tone="neutral">{messages[locale].capture.list.autoApproved}</Badge></span></> : null}</span> : undefined}
+      />
       {readOnly ? <Notice tone="info">{copy.readOnly}</Notice> : null}
       {guidedLink ? <div>{guidedLink}</div> : null}
       {loadErrorCode ? (
@@ -521,78 +549,84 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         <LoadingState label={copy.loadingReview} />
       ) : (
         <div className={moneyStyles.reviewGrid}>
-          <DocumentPreview copy={copy} fileName={payload.document.originalFileName} mimeType={payload.document.originalMimeType} downloadUrl={payload.documentDownloadUrl} />
-          <section className="lh-card" aria-labelledby="fields-title">
-            <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
-              <h2 className={moneyStyles.sectionTitle} id="fields-title">{settled ? copy.summaryTitle : copy.extractedFields}</h2>
-              {voided ? <Notice tone="warning">{discarded ? copy.discardedBanner : copy.voidedBanner}</Notice> : null}
-              {/* LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone. */}
-              {!settled && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
-                <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings, chosenPaper).join(". ")}</Notice>
-              ) : null}
-              {settled ? <InvoiceSummary copy={copy} locale={locale} invoice={payload.invoice} kind={kind} coding={lines.filter((line) => line.headingId !== "")} categoryName={(id) => headings.find((heading) => heading.id === id)?.displayName ?? "-"} /> : <>
-              <ReviewFields
-                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData} warnings={payload.warnings ?? []}
-                fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
-              />
-              <CodingBlock
-                copy={copy} gstCopy={gstCopy} groupLabels={groupLabels} headings={headings} lines={lines} split={split} suggested={suggested} disabled={locked}
-                codingError={codingError} leftText={leftPence === null ? "-" : formatPence(leftPence)} setupHref={hrefFor(`/business/${businessId}/settings/workbook`)}
-                standardCategories={<UseStandardCategories businessId={businessId} locale={locale} onDone={() => setReloadKey((key) => key + 1)} />} standardCategoriesHint={messages[locale].standardCategories.hint}
-                onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
-              />
-              </>}
-              {approved && !voided && !readOnly && paymentStep === null ? (
-                <>
-                  <div><Button variant="secondary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button></div>
-                  {refusal ? (
-                    <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{forPayment(copy.correctRelease, copy.correctReleaseTyped)}</Button> : undefined}>
-                      {refusal === "CORRECTION_BANK" ? forPayment(copy.correctBank, copy.correctTyped) : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
-                    </Notice>
-                  ) : null}
-                </>
-              ) : null}
-              {voided && !readOnly ? <div><Button variant="primary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.reviewAgain}</Button></div> : null}
-              {approved && !voided ? (
-                <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
-                  <h3 className={moneyStyles.subTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h3>
-                  <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>
-                  {!readOnly && paymentStep === null ? (
-                    <>
-                      <div className="lh-actions">
-                        {bankLinesPence > 0 ? (
-                          <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => void takeBankPaymentOff()}>{copy.bankPaymentOff}</Button>
-                        ) : (
-                          <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
-                            {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
-                          </Button>
-                        )}
-                      </div>
-                      <div className={styles.dividerBlock}>
-                        <div><Button variant="danger" disabled={anyBusy} onClick={() => void voidInvoice()}>{copy.voidInvoice}</Button></div>
-                      </div>
-                    </>
-                  ) : null}
-                  {paymentStep === "change" ? paymentStepView : null}
-                </section>
-              ) : paymentStep === "approve" ? paymentStepView : null}
-              {!settled && reasons.length > 0 ? (
-                <Notice tone="warning" title={gstCopy.reasonsTitle}>
-                  <ul className={styles.reasonList}>{reasons.map((reason) => <li key={reason}>{gstCopy.reasons[reason] ?? reason}</li>)}</ul>
-                </Notice>
-              ) : null}
-              {error ? <div ref={errorRef}><Notice tone="error">{error}</Notice></div> : null}
-              {!readOnly && !settled ? (
-                <>
-                  {dirty ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
-                  <div className="lh-actions">
-                    <Button variant="secondary" busy={busy === "save"} busyLabel={copy.saving} disabled={anyBusy} onClick={() => void save()}>{copy.save}</Button>
-                    <Button variant={paymentStep === null ? "primary" : "secondary"} data-focus-key="approve" disabled={anyBusy || paymentStep !== null} onClick={() => void startApprove()}>{copy.approve}</Button>
+          {wide ? <DocumentPreview copy={copy} fileName={payload.document.originalFileName} mimeType={payload.document.originalMimeType} downloadUrl={payload.documentDownloadUrl} /> : null}
+          <div className={styles.column} ref={columnRef}>
+            {voided ? (
+              <Notice tone="warning" action={readOnly ? undefined : <Button variant="primary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.reviewAgain}</Button>}>{discarded ? copy.discardedBanner : copy.voidedBanner}</Notice>
+            ) : null}
+            {approved && !voided ? (
+              <section className={`lh-card ${moneyStyles.stack}`} aria-labelledby="payment-title">
+                <h2 className={moneyStyles.sectionTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h2>
+                <p className={moneyStyles.line}><span data-testid="payment-summary">{paymentSummary}</span>{due ? <> · <span className={due.late ? "lh-late" : undefined}>{due.text}</span></> : null}</p>
+                {!readOnly && paymentStep === null ? (
+                  <div>
+                    {bankLinesPence > 0 ? (
+                      <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => void takeBankPaymentOff()}>{copy.bankPaymentOff}</Button>
+                    ) : (
+                      <Button variant={paidAlready ? "quiet" : "primary"} data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change")}>
+                        {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
+                      </Button>
+                    )}
                   </div>
-                </>
-              ) : null}
-            </form>
-          </section>
+                ) : null}
+                {paymentStep === "change" ? paymentQuestion : null}
+              </section>
+            ) : null}
+            {locked ? (
+              <>
+                {seePaper}
+                <section className={`lh-card ${moneyStyles.stack}`} aria-labelledby="fields-title">
+                  <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.summaryTitle}</h2>
+                  {readerNotes}
+                  <InvoiceSummary copy={copy} locale={locale} invoice={payload.invoice} kind={kind} coding={lines.filter((line) => line.headingId !== "")} categoryName={(id) => headings.find((heading) => heading.id === id)?.displayName ?? "-"} />
+                </section>
+                {refusal ? (
+                  <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{forPayment(copy.correctRelease, copy.correctReleaseTyped)}</Button> : undefined}>
+                    {refusal === "CORRECTION_BANK" ? forPayment(copy.correctBank, copy.correctTyped) : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
+                  </Notice>
+                ) : null}
+                {errorNotice}
+                {approved && !voided && !readOnly && paymentStep === null ? (
+                  <div className="lh-row-actions">
+                    <Button variant="quiet" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button>
+                    <Button variant="quiet" busy={busy === "void"} disabled={anyBusy} onClick={() => void voidInvoice()}>{copy.voidInvoice}</Button>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {seePaper}
+                <section className="lh-card" aria-labelledby="fields-title">
+                  <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
+                    <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
+                    {readerNotes}
+                    <ReviewFields
+                      copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData} warnings={payload.warnings ?? []}
+                      fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
+                    />
+                    <CodingBlock
+                      copy={copy} gstCopy={gstCopy} groupLabels={groupLabels} headings={headings} lines={lines} split={split} suggested={suggested} disabled={locked}
+                      codingError={codingError} leftText={leftPence === null ? "-" : formatPence(leftPence)} setupHref={hrefFor(`/business/${businessId}/settings/workbook`)}
+                      standardCategories={<UseStandardCategories businessId={businessId} locale={locale} onDone={() => setReloadKey((key) => key + 1)} />} standardCategoriesHint={messages[locale].standardCategories.hint}
+                      onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
+                    />
+                    {paymentStep === "approve" ? paymentQuestion : null}
+                    {reasons.length > 0 ? (
+                      <Notice tone="warning" title={gstCopy.reasonsTitle}>
+                        <ul className={styles.reasonList}>{reasons.map((reason) => <li key={reason}>{gstCopy.reasons[reason] ?? reason}</li>)}</ul>
+                      </Notice>
+                    ) : null}
+                    {errorNotice}
+                    {dirty ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
+                    <div className="lh-actions">
+                      <Button variant="secondary" busy={busy === "save"} busyLabel={copy.saving} disabled={anyBusy} onClick={() => void save()}>{copy.save}</Button>
+                      <Button variant={paymentStep === null ? "primary" : "secondary"} data-focus-key="approve" disabled={anyBusy || paymentStep !== null} onClick={() => void startApprove()}>{copy.approve}</Button>
+                    </div>
+                  </form>
+                </section>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

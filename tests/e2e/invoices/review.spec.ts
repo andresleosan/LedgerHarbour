@@ -2,6 +2,7 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
+import { moreAction, openMore } from "../helpers/more-menu";
 import { signIn as signInAs } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -32,7 +33,7 @@ test.describe("invoice review workspace", () => {
     await expect(page.getByRole("heading", { level: 1, name: /invoices|facturas/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /to review|por revisar/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /not paid|sin pagar/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^(all|todas)$/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(all|todas)( \(\d+\))?$/i })).toBeVisible();
     await page.locator(".shell-account-menu summary").click();
     await expect(page.getByRole("link", { name: /español|english/i }).first()).toBeVisible();
     await page.keyboard.press("Escape");
@@ -69,13 +70,18 @@ test.describe("invoice review workspace", () => {
     await signIn(page);
     await page.route("**/api/businesses/demo-business/categories", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     await page.route("**/api/businesses/demo-business/currencies", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+    await page.route("**/api/businesses/demo-business/headings", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     await page.goto("/business/demo-business/settings/categories");
     await expect(page.getByRole("heading", { name: /categories|categorías/i, level: 1 })).toBeVisible();
-    await expect(page.getByLabel(/category name|nombre de categoría/i)).toBeVisible();
     await expect(page.getByRole("button", { name: "Add category" })).toBeVisible();
+    // The labels invoices used before are folded underneath, with everything that can be done to them.
+    await page.locator("summary").filter({ hasText: "Old invoice labels" }).click();
+    await expect(page.getByLabel(/category name|nombre de categoría/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add category" })).toHaveCount(2);
 
     await page.goto("/business/demo-business/settings/currencies");
     await expect(page.getByRole("heading", { name: /currencies|monedas/i, level: 1 })).toBeVisible();
+    await page.getByRole("button", { name: "Add currency" }).click();
     await expect(page.getByLabel(/currency name|nombre de moneda/i)).toBeVisible();
     await expect(page.getByLabel(/symbol|símbolo/i)).toBeVisible();
     await expect(page.getByLabel(/decimal places|decimales/i)).toBeVisible();
@@ -86,19 +92,18 @@ test.describe("invoice review workspace", () => {
   test("settings pages support real category and currency mutations with localized conflicts", async ({ page, browserWithDiagnostics: browser }) => {
     await signIn(page);
     const suffix = Date.now().toString();
-    await page.goto("/login");
-    await page.getByLabel(/work email|correo de trabajo/i).fill(`settings-${suffix}@example.com`);
-    await page.getByRole("button", { name: /continue with email|continuar con correo/i }).click();
-    await expect(page.getByRole("status")).toBeVisible();
+    await signInAs(page, `settings-${suffix}@example.com`);
 
     const createdBusinessId = await createApprovedBusiness(browser, page, `Settings Books ${suffix}`);
 
     await page.goto(`/business/${createdBusinessId}/settings/categories`);
     const categoryName = `E2E Category ${suffix}`;
+    const oldLabels = page.locator("details").filter({ hasText: "Old invoice labels" });
+    await oldLabels.locator("summary").click();
     await page.getByLabel(/category name|nombre de categoría/i).fill(categoryName);
-    await page.getByRole("button", { name: /add category|añadir categoría/i }).click();
-    const categoryList = page.getByRole("list", { name: /your categories|tus categorías/i });
-    await expect(categoryList.getByText(categoryName)).toBeVisible();
+    await oldLabels.getByRole("button", { name: /add category|añadir categoría/i }).click();
+    const categoryList = page.getByRole("list", { name: "Old invoice labels" });
+    await expect(categoryList.getByRole("listitem").filter({ hasText: categoryName })).toBeVisible();
     const duplicateCategory = await browserApiRequest(page, `/api/businesses/${createdBusinessId}/categories`, {
       method: "POST",
       data: { name: categoryName },
@@ -106,29 +111,37 @@ test.describe("invoice review workspace", () => {
     expect(duplicateCategory.status).toBe(409);
     await stubFetchResponse(page, `/api/businesses/${createdBusinessId}/categories`, 409, { error: { code: "CATEGORY_NAME_CONFLICT" } });
     await page.getByLabel(/category name|nombre de categoría/i).fill(categoryName);
-    await page.getByRole("button", { name: /add category|añadir categoría/i }).click();
+    await oldLabels.getByRole("button", { name: /add category|añadir categoría/i }).click();
     // The duplicate message is the name field's own error, not a banner or a toast.
     await expect(page.getByLabel(/category name|nombre de categoría/i)).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("alert").filter({ hasText: /already exists|ya existe/i })).toBeVisible();
     const categoryItem = categoryList.getByRole("listitem").filter({ hasText: categoryName });
-    await categoryItem.getByRole("button", { name: /rename|renombrar/i }).click();
+    await moreAction(categoryItem, /rename|renombrar/i);
     await page.getByLabel(/new name for|nuevo nombre para/i).fill("Renamed Category");
     await page.keyboard.press("Enter");
     const renamedCategoryItem = categoryList.getByRole("listitem").filter({ hasText: "Renamed Category" });
     await expect(renamedCategoryItem).toBeVisible();
-    await expect(renamedCategoryItem.getByRole("button", { name: /^(rename|renombrar) /i })).toBeFocused();
-    // Stopping asks first, in the app's own dialog (no native dialog), and it names the category.
-    await renamedCategoryItem.getByRole("button", { name: /stop using|dejar de usar/i }).click();
-    const stopDialog = page.getByRole("dialog");
-    await expect(stopDialog).toContainText("Renamed Category");
-    await stopDialog.getByRole("button", { name: /^(stop using|dejar de usar)$/i }).click();
+    await expect(renamedCategoryItem.getByRole("button", { name: "More actions for Renamed Category" })).toBeFocused();
+    // Stopping does not ask: it can be undone, from the toast that names the category or from its own «⋯».
+    const stop = async () => {
+      const sheet = await openMore(renamedCategoryItem);
+      await expect(sheet).toContainText("Renamed Category");
+      await sheet.getByRole("button", { name: /^(stop using|dejar de usar)$/i }).click();
+    };
+    await stop();
     await expect(renamedCategoryItem).toContainText(/not in use|sin uso/i);
-    await renamedCategoryItem.getByRole("button", { name: /use again|volver a usar/i }).click();
-    await expect(renamedCategoryItem).toContainText(/in use|en uso/i);
+    const stopped = page.locator(".lh-toast").filter({ hasText: "Renamed Category" });
+    await stopped.getByRole("button", { name: "Undo" }).click();
     await expect(renamedCategoryItem).not.toContainText(/not in use|sin uso/i);
+    await stop();
+    await expect(renamedCategoryItem).toContainText(/not in use|sin uso/i);
+    await moreAction(renamedCategoryItem, /use again|volver a usar/i);
+    await expect(renamedCategoryItem).not.toContainText(/not in use|sin uso/i);
+    await expect((await openMore(renamedCategoryItem)).getByRole("button", { name: /^(stop using|dejar de usar)$/i })).toBeVisible();
 
     await page.goto(`/business/${createdBusinessId}/settings/currencies`);
     const currencyName = `E2E Currency ${suffix}`;
+    await page.getByRole("button", { name: /add currency|añadir moneda/i }).click();
     await page.getByLabel(/currency name|nombre de moneda/i).fill(currencyName);
     await page.getByLabel(/symbol|símbolo/i).fill("EC");
     await page.getByLabel(/decimal places|decimales/i).selectOption("2");
@@ -137,7 +150,7 @@ test.describe("invoice review workspace", () => {
     const currencyItem = page.getByRole("list", { name: /your currencies|tus monedas/i }).getByRole("listitem").filter({ hasText: currencyName });
     await expect(currencyItem).toBeVisible();
     await expect(currencyItem).toContainText(/EAB/);
-    await currencyItem.getByRole("button", { name: /stop using|dejar de usar/i }).click();
+    await moreAction(currencyItem, /stop using|dejar de usar/i);
     const currencyDialog = page.getByRole("dialog");
     await expect(currencyDialog).toContainText(currencyName);
     await currencyDialog.getByRole("button", { name: /^(stop using|dejar de usar)$/i }).click();
@@ -146,10 +159,7 @@ test.describe("invoice review workspace", () => {
 
   test("review saves and approves through the real review API without errors", async ({ page, browserWithDiagnostics: browser }) => {
     const suffix = Date.now().toString();
-    await page.goto("/login");
-    await page.getByLabel("Work email").fill(`review-${suffix}@example.com`);
-    await page.getByRole("button", { name: "Continue with email" }).click();
-    await expect(page.getByRole("status")).toContainText("Signed in as");
+    await signInAs(page, `review-${suffix}@example.com`);
     const businessId = await createApprovedBusiness(browser, page, `Review Books ${suffix}`);
     // Approval needs a category from the business's chart of accounts, which comes from its template.
     const template = await browserApiRequest(page, `/api/businesses/${businessId}/template`, {
@@ -170,15 +180,15 @@ test.describe("invoice review workspace", () => {
     // The simple screen first (LH-082); this check is of the full form.
     await expect(page.getByTestId("simple-review")).toBeVisible();
     await page.goto(`${page.url()}&view=form`);
-    await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible();
-    await expect(page.getByText(/low confidence/i).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible();
+    await expect(page.getByText("We are not sure we read this right.").first()).toBeVisible();
 
     await page.getByLabel(/supplier/i).fill("Corrected Supplier");
     await page.getByLabel(/invoice number/i).fill("REVIEW-001");
     await page.getByLabel(/notes/i).fill("Checked by finance");
     await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
-    await page.getByRole("button", { name: "Save correction" }).click();
-    await expectToast(page, "Correction saved.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expectToast(page, "Saved.");
     await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
     await expect(page.getByLabel(/supplier/i)).toHaveValue("Corrected Supplier");
 

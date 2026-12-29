@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { openMore } from "../helpers/more-menu";
 import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
@@ -61,17 +62,22 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
 
   const readRow = row(owner, "read-invoice.pdf");
   await expect(readRow).toContainText("To review");
-  await expect(readRow.getByRole("link", { name: "Open review" })).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=en`);
-  await readRow.getByRole("button", { name: /^More/ }).click();
-  await expect(readRow.getByRole("link", { name: "Download read-invoice.pdf" })).toHaveAttribute("href", `/api/documents/${readId}/download`);
+  // The row opens the paper; its invoice is the first thing in its menu, and then the download.
+  await expect(readRow.getByRole("button", { name: /See the paper, in a new tab/ })).toBeVisible();
+  const sheet = await openMore(readRow);
+  await expect(sheet.getByRole("link").first()).toHaveText("See its invoice");
+  await expect(sheet.getByRole("link").first()).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=en`);
+  await expect(sheet.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", `/api/documents/${readId}/download`);
+  await owner.keyboard.press("Escape");
   // What is rarely needed is behind "More": the download and the way out of a paper taken for an invoice.
   const waitingRow = row(owner, "waiting-invoice.pdf");
-  await waitingRow.getByRole("button", { name: /^More/ }).click();
   await expect(waitingRow).toContainText("Waiting to be read");
-  await expect(waitingRow.getByRole("link", { name: "Download waiting-invoice.pdf" })).toBeVisible();
-  for (const name of ["Open review", "Read again", "Fill in by hand"]) {
-    await expect(waitingRow.getByRole(name === "Open review" ? "link" : "button", { name })).toHaveCount(0);
-  }
+  await openMore(waitingRow);
+  await expect(sheet).toContainText("waiting-invoice.pdf");
+  await expect(sheet.getByRole("link", { name: "Download", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "See its invoice" })).toHaveCount(0);
+  await owner.keyboard.press("Escape");
+  for (const name of ["Read again", "Fill in by hand"]) await expect(waitingRow.getByRole("button", { name })).toHaveCount(0);
   await expect(owner.getByRole("button", { name: "Read again" })).toHaveCount(0);
 
   await owner.setViewportSize({ width: 390, height: 844 });
@@ -79,25 +85,28 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
   await expect(row(owner, "read-invoice.pdf")).toBeVisible();
   const overflow = await owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  for (const target of await owner.getByRole("main").locator("[data-testid=document-row] button").all()) {
+  // Without the ones inside a closed «⋯», which have no size until it opens.
+  const targets = await owner.getByRole("main").locator("[data-testid=document-row] button:visible").all();
+  expect(targets.length).toBeGreaterThan(0);
+  for (const target of targets) {
     const box = await target.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  const openReview = row(owner, "read-invoice.pdf").getByRole("link", { name: "Open review" });
+  const openReview = row(owner, "read-invoice.pdf").getByRole("button", { name: /See the paper, in a new tab/ });
   await openReview.focus();
   await owner.keyboard.press("Tab");
   await owner.keyboard.press("Shift+Tab");
   await expect(openReview).toBeFocused();
-  // The whole row opens the invoice, so the whole row carries the ring.
-  expect(await row(owner, "read-invoice.pdf").evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+  // The whole row opens the paper, so the whole row carries the ring.
+  expect(await row(owner, "read-invoice.pdf").locator(".lh-row-head").evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
 
   await owner.goto(`/business/${businessId}/documents?locale=es`);
   await expect(owner.getByRole("heading", { name: "Documentos", level: 1 })).toBeVisible();
   await expect(row(owner, "read-invoice.pdf")).toContainText("Por revisar");
-  await expect(row(owner, "read-invoice.pdf").getByRole("link", { name: "Abrir revisión" })).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=es`);
+  await expect((await openMore(row(owner, "read-invoice.pdf"))).getByRole("link", { name: "Ver su factura" })).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=es`);
+  await owner.keyboard.press("Escape");
   await expect(row(owner, "waiting-invoice.pdf")).toContainText("Pendiente de lectura");
-  await row(owner, "waiting-invoice.pdf").getByRole("button", { name: /^Más/ }).click();
-  await expect(row(owner, "waiting-invoice.pdf").getByRole("link", { name: "Descargar waiting-invoice.pdf" })).toBeVisible();
+  await expect((await openMore(row(owner, "waiting-invoice.pdf"))).getByRole("link", { name: "Descargar", exact: true })).toBeVisible();
 
   const outsiderContext = await browser.newContext();
   const outsider = await outsiderContext.newPage();

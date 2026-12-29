@@ -114,11 +114,13 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   const due = page.getByLabel("Fecha de vencimiento", { exact: true });
   await expect(due).toBeVisible(firstCompile);
   await expect(page.getByText("No encontramos este dato en el papel.")).toBeVisible();
-  await expect(page.getByText("Confianza baja (0%). Revísalo.")).toHaveCount(0);
+  // What was not on the paper says only that: it is not also called a doubtful reading.
+  await expect(due).toHaveAccessibleDescription(/No encontramos este dato en el papel\./);
+  await expect(due).not.toHaveAccessibleDescription(/No estamos seguros de haberlo leído bien/);
   const notes = page.getByLabel("Notas", { exact: true });
   await expect(notes).not.toHaveAttribute("aria-describedby", /.+/);
   // The box beside the fields is never empty: the photo itself, or a link to open it.
-  const original = page.getByRole("region", { name: "Documento original" });
+  const original = page.getByRole("region", { name: "El papel", exact: true });
   await expect(original.getByRole("img").or(original.getByRole("link", { name: "Abrir el documento original" })).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
@@ -176,7 +178,7 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
 
   // The reader never takes the second one: after 45 s it says so and offers the ways out.
-  await expect(item).toContainText("El lector no terminó a tiempo", { timeout: 120_000 });
+  await expect(item).toContainText("No se pudo leer", { timeout: 120_000 });
   await expect(item.getByRole("button", { name: /^Reintentar/ })).toBeVisible();
   await expect(item.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -191,7 +193,7 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   for (let pass = 0; pass < 2; pass += 1) {
     await expect(page.getByRole("button", { name: "No leídas (1)" })).toHaveAttribute("aria-pressed", "true", firstCompile);
     await expect(notRead).toContainText("sin-respuesta.jpg");
-    await expect(notRead).toContainText("El lector no terminó a tiempo");
+    await expect(notRead).toContainText("No se pudo leer");
     await expect(notRead.getByRole("button", { name: /^Reintentar/ })).toBeVisible();
     await expect(notRead.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
     await expect(page.getByText("descartada.jpg")).toHaveCount(0);
@@ -322,7 +324,8 @@ test("a paper in francs is never pounds by default, alone or with the rest: the 
   await rows.filter({ hasText: "£12.00" }).getByRole("button", { name: /^Aprobar/ }).click();
   await expect(rows).toHaveCount(3, firstCompile);
   await page.getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
+  // It does not ask first: it can be undone.
+  await expect(page.locator(".lh-toast").getByRole("button", { name: "Deshacer" })).toBeVisible(firstCompile);
   await expect(rows).toHaveCount(1, firstCompile);
   await expect(francsRow).toBeVisible();
   await expect(page.getByRole("button", { name: /^Aprobar/ })).toHaveCount(0);
@@ -367,7 +370,6 @@ test("a file whose invoice was discarded says so when it is dropped again, and o
   const item = await sendAndRead(page, pc, "tirada.jpg", `back ${suffix}`, {});
   await item.getByRole("link").click();
   await page.getByRole("button", { name: "Descartar", exact: true }).click(firstCompile);
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Descartar" }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
 
   await page.goto(`/business/${businessId}/upload?locale=es`);

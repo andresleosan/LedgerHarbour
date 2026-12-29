@@ -34,13 +34,12 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
   await expect(owner.getByText("£2,160.00")).toBeVisible();
 
   await owner.getByRole("button", { name: "Add to my books" }).click();
-  await owner.getByRole("dialog").getByRole("button", { name: "Add to my books" }).click();
-  await expect(owner.getByText("In your books")).toBeVisible();
+  await expect(owner.getByRole("button", { name: /In your books$/ })).toBeVisible();
   await expect(owner.getByRole("link", { name: /Payslip \(PDF\): Alex Example/ })).toBeVisible();
 
   await owner.goto(`/business/${businessId}/payroll?locale=es`);
   await expect(owner.getByRole("heading", { name: "Nóminas", level: 1 })).toBeVisible();
-  await expect(owner.getByText("En tus libros")).toBeVisible();
+  await expect(owner.getByRole("button", { name: /En tus libros$/ })).toBeVisible();
   // Nothing on the page moves money: there is no pay button.
   await expect(owner.getByRole("button", { name: /^(Pay|Pagar)/ })).toHaveCount(0);
 });

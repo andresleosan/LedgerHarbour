@@ -8,10 +8,10 @@
     "loadError": "We could not load this. Please try again.",
     "retry": "Try again",
     "saveError": "We could not save this. Please try again.",
-    "noBankAccounts": "You have no bank account yet. Add one in your settings, then import a statement.",
+    "noBankAccounts": "Import one and we set up the account from it.",
     "settingsLink": "Go to your accounts",
     "loadErrorTitle": "This did not load",
-    "noBankAccountsTitle": "No bank account yet",
+    "noBankAccountsTitle": "No bank statement yet",
     "readOnly": "You can look at this, but not change it. Ask the owner for edit access."
   },
   "errors": {
@@ -49,8 +49,6 @@
     "opening": "Starts at",
     "closing": "ends at",
     "notUsed": "You said this account was not used.",
-    "differenceMore": "Ends with more than your movements",
-    "differenceLess": "Ends with less than your movements",
     "differenceUnknown": "Enter its balances to compare it with your movements",
     "checked": "Checked",
     "markChecked": "Mark as checked",
@@ -66,15 +64,19 @@
     "unused": "Not used",
     "noBalances": "No balances",
     "ties": "Matches",
-    "missing": "{amount} missing",
-    "extra": "{amount} too much",
     "addBalances": "Add balances",
-    "seeMovements": "See movements"
+    "noMatch": "Does not match",
+    "appMore": "Your movements show {amount} more than the bank",
+    "appLess": "Your movements show {amount} less than the bank",
+    "findDifference": "Find the difference",
+    "markMany": "Mark {n} matching statements as checked",
+    "markedMany": "{n} statements marked as checked.",
+    "markManyFailed": "These could not be marked: {dates}. Try again."
   },
   "gaps": {
-    "title": "Dates with no statement",
+    "title": "Statements missing for these dates",
     "range": "{start} – {end}",
-    "notUsed": "It was not used",
+    "notUsed": "No money moved",
     "saved": "Saved. Those dates are now covered."
   },
   "cash": {
@@ -91,7 +93,12 @@
     "over": "You have {amount} more than your records show.",
     "under": "You have {amount} less than your records show.",
     "countedInvalid": "Type the cash you counted in pounds, like 85.50.",
-    "dateInvalid": "Pick the date of the count."
+    "dateInvalid": "Pick the date of the count.",
+    "overHelp": "Takings you have not recorded yet are the usual reason.",
+    "recordTakings": "Record takings",
+    "underHelp": "Something paid in cash, or money you took out, may not be recorded.",
+    "uploadReceipt": "Upload a receipt",
+    "movements": "Go to Movements"
   },
   "loans": {
     "title": "Loans",
@@ -121,7 +128,6 @@
     "repayInvalid": "Fill in the line ID, choose the loan, and type both parts in pounds (use 0 if there is no interest).",
     "count": "{n} still owed",
     "countNone": "none yet",
-    "addFirst": "Add a loan first. Then you can record its repayments here.",
     "lenderInvalid": "Say who lent the money.",
     "amountInvalid": "Type the amount in pounds, above zero.",
     "dateInvalid": "Pick the date you received it.",
@@ -153,12 +159,14 @@
         "title": "How is the payment split?",
         "hint": "The lender's statement shows how much was interest. If it is all repayment, leave the interest at 0."
       }
-    ]
+    ],
+    "quicker": "Usually quicker: choose the loan when you sort its bank line.",
+    "toReview": "See the bank lines"
   },
   "rules": {
     "title": "Rules for bank lines",
     "help": "A rule fills in the category of an imported line when its description contains certain words. Switch a rule off to stop it.",
-    "empty": "No rules saved yet.",
+    "empty": "None yet. When you sort a bank line, the app can remember the answer for the next ones. What it remembers shows here.",
     "contains": "Description contains “{text}”",
     "direction": {
       "in": "Money in",
@@ -172,11 +180,11 @@
     "off": "Off",
     "turnedOn": "Rule switched on.",
     "turnedOff": "Rule switched off.",
-    "previousTitle": "Lines this rule filled in before",
     "previousHelp": "These lines keep the category the rule gave them. Look them over if you do not want that.",
     "previousNone": "This rule has not filled in any lines.",
     "count": "{on} on, {off} off",
-    "countNone": "none yet"
+    "countNone": "none yet",
+    "previousCount": "Lines it filled in: {n}"
   },
   "owner": {
     "title": "Money you put in or took out",
@@ -188,7 +196,9 @@
     "owner_put_in": "You put money in",
     "owner_paid_paper": "You paid it with your own money",
     "owner_took_out": "You took money out",
-    "show": "Show"
+    "show": "Show",
+    "totals": "{range}: you put in {in} · you took out {out}",
+    "changeDates": "Change dates"
   },
   "import": {
     "rejectedOne": "1 line is in a month that is already filed and was left out.",

@@ -33,8 +33,8 @@
     "oldestDue": "La primera venció el {date}",
     "lateGroup": "{name} ({count})",
     "unpaidGroup": "{count} facturas de venta sin cobrar",
-    "emptyTitle": "Todo al día",
-    "emptyBody": "No tienes nada que revisar.",
+    "emptyTitle": "Nada te espera",
+    "emptyBody": "Cuando algo te necesite, saldrá aquí.",
     "unread": "Sin leer ({count})",
     "reading": "Leyendo {count} papeles…",
     "readingOne": "Leyendo 1 papel…",
@@ -55,10 +55,18 @@
     "seeUnread": "Ver los {count} papeles",
     "undo": "Deshacer",
     "asideUndone": "De vuelta en la lista.",
-    "asideNotUndone": "No se pudo recuperar desde aquí. Lo tienes en Documentos."
+    "asideNotUndone": "No se pudo recuperar desde aquí. Lo tienes en Documentos.",
+    "doneTitle": "Todo al día",
+    "doneBody": "No hay nada vencido y el mes pasado está terminado.",
+    "monthLeft": "{month}: faltan {count} cosas",
+    "monthLeftOne": "{month}: falta 1 cosa",
+    "payRun": "Terminar la nómina de {month}",
+    "access": "{count} personas piden acceso a este negocio",
+    "accessOne": "1 persona pide acceso a este negocio",
+    "accessHint": "Tú decides quién entra."
   },
   "stops": {
-    "title": "Hasta dónde llega la aplicación",
+    "title": "Lo que la app no decide por ti",
     "intro": "Algunas preguntas necesitan a una persona que conozca toda tu situación. La aplicación no las responde. Te muestra la guía oficial y te deja pasar tus libros a quien pueda.",
     "topics": {
       "pay_and_dividends": {
@@ -84,7 +92,6 @@
     "noDeadlines": "No vence nada en el próximo año.",
     "setAside": "Para apartar",
     "assumptionsTitle": "Qué supone esta cifra",
-    "excludedTitle": "Fuera de la cifra",
     "nothingToSet": "No hay nada que apartar según lo que muestran tus libros.",
     "parts": {
       "gst": "GST que debes",
@@ -104,7 +111,6 @@
       "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
     },
     "loss": "Pérdida de este año",
-    "thisMonth": "Este mes: {amount}",
     "attentionPartial": "No pudimos comprobarlo todo: puede haber algo más.",
     "attentionUnknown": "Abre «Por revisar» e inténtalo en un momento.",
     "seeCalendar": "Ver todas las fechas",
@@ -112,7 +118,7 @@
     "partUnknown": "Otro importe",
     "notOpen": {
       "pendingTitle": "{name} está esperando aprobación",
-      "pendingBody": "Estamos revisando la solicitud. Podrás abrir el negocio en cuanto se apruebe. No se ha perdido nada de lo que escribiste.",
+      "pendingBody": "Estamos revisando la solicitud. Vuelve a esta página: se abrirá en cuanto se apruebe.",
       "rejectedTitle": "{name} no fue aprobado",
       "rejectedBody": "La solicitud de este negocio fue rechazada. Escribe a soporte si crees que es un error.",
       "pausedTitle": "{name} está en pausa",
@@ -121,12 +127,12 @@
     },
     "pending": "Tienes {count} cosas por revisar",
     "pendingOne": "Tienes 1 cosa por revisar",
-    "pendingInvoice": "1 factura o ticket",
-    "pendingInvoices": "{count} facturas y tickets",
+    "pendingInvoice": "1 factura",
+    "pendingInvoices": "{count} facturas",
     "pendingLine": "1 línea del banco",
     "pendingLines": "{count} líneas del banco",
-    "pendingAlert": "1 fecha o aviso",
-    "pendingAlerts": "{count} fechas y avisos",
+    "pendingAlert": "1 aviso",
+    "pendingAlerts": "{count} avisos",
     "allDone": "Todo al día",
     "allDoneBody": "No tienes nada que revisar.",
     "unknownTitle": "No pudimos comprobar qué falta por revisar",
@@ -135,10 +141,6 @@
     "pendingUnreadOne": "1 papel sin leer",
     "pendingUnread": "{count} papeles sin leer",
     "incomplete": "Incompleto",
-    "gapLink": "Faltan {count} partidas por enlazar",
-    "gapLinkOne": "Falta 1 partida por enlazar",
-    "gapSort": "Hay dinero sin categoría",
-    "gapBooks": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros.",
     "start": "Empieza por aquí",
     "startLeft": "Te falta una cosa para empezar",
     "startPaper": "Haz una foto de tu primera factura",
@@ -147,13 +149,30 @@
     "startAccountWhy": "Crea tu cuenta y anota sus movimientos",
     "see": "Ver qué falta",
     "waitingOne": "Queda 1 cosa por revisar",
-    "waiting": "Quedan {count} cosas por revisar"
+    "waiting": "Quedan {count} cosas por revisar",
+    "overdue": "Hay {count} cosas vencidas",
+    "overdueOne": "Hay 1 cosa vencida",
+    "overdueMore": "Y {count} más vencidas",
+    "alsoReview": "También por revisar: {what}",
+    "pendingSome": "Tienes algo por revisar",
+    "waitingSome": "Queda algo por revisar",
+    "accessPart": "{count} personas piden acceso",
+    "accessPartOne": "1 persona pide acceso",
+    "beforeTitle": "Una pregunta sobre tus declaraciones anteriores",
+    "beforeBody": "Algunas vencieron antes de que entraras. Dinos si ya las enviaste y pagaste.",
+    "beforeAction": "Contestar",
+    "nextIs": "Lo próximo: {what}, {date}.",
+    "noBank": "Aún sin extracto del banco",
+    "noIncomeTax": "Sin el impuesto sobre la renta",
+    "thisMonthProfit": "Este mes: {amount} de beneficio",
+    "thisMonthLoss": "Este mes: {amount} de pérdida",
+    "notKnown": "Aún no se sabe",
+    "datesFailed": "No pudimos comprobar tus fechas de impuestos."
   },
   "monthly": {
     "title": "Repaso del mes",
-    "intro": "Un vistazo al mes para que el cierre del año sea solo confirmar.",
     "month": "Mes",
-    "allDone": "Este mes está en orden.",
+    "allDone": "Los libros de {month} están en orden.",
     "statuses": {
       "done": "Hecho",
       "open": "Necesita tu atención",
@@ -177,8 +196,18 @@
     "statusUnknown": "Estado desconocido",
     "doneCount": "{count} comprobaciones bien",
     "doneOne": "1 comprobación bien",
-    "openTitle": "Faltan {count} cosas",
-    "openTitleOne": "Falta 1 cosa"
+    "openTitle": "{month}: faltan {count} cosas",
+    "openTitleOne": "{month}: falta 1 cosa",
+    "notOver": "{month} no ha terminado. Cuando acabe, trae su extracto del banco.",
+    "nothingTitle": "Nada que comprobar este mes",
+    "nothingBody": "Sube un extracto del banco y comprobamos el mes por ti.",
+    "bring": "Traer un extracto",
+    "lines": "{count} líneas del banco por clasificar",
+    "linesOne": "1 línea del banco por clasificar",
+    "statements": "{count} extractos no cuadran con lo anotado",
+    "statementsOne": "1 extracto no cuadra con lo anotado",
+    "payRuns": "{count} nóminas por terminar",
+    "payRunsOne": "1 nómina por terminar"
   },
   "activity": {
     "title": "Actividad",
@@ -191,17 +220,17 @@
     "show": "Mostrar",
     "filters": {
       "all": "Todo",
-      "posting": "Asientos",
-      "approval": "Aprobaciones",
-      "lock": "Cierres",
-      "unlock": "Reaperturas",
+      "posting": "Cambios en los libros",
+      "approval": "Aprobado",
+      "lock": "Periodos cerrados",
+      "unlock": "Periodos reabiertos",
       "rule": "Reglas",
-      "profile": "Perfil",
-      "export": "Descargas",
-      "other": "Otros"
+      "profile": "Datos del negocio",
+      "export": "Descargado",
+      "other": "Todo lo demás"
     },
     "categories": {
-      "posting": "Se añadió o cambió un asiento en los libros.",
+      "posting": "Se actualizaron tus libros.",
       "approval": "Se aprobó algo.",
       "lock": "Se cerró un periodo.",
       "unlock": "Se reabrió un periodo.",
@@ -258,18 +287,18 @@
       "account_template_imported": "Se importó la plantilla del libro.",
       "business_requested": "Se solicitó el negocio.",
       "cash_counted": "Se contó el efectivo.",
-      "category_created": "Se añadió una categoría de facturas.",
+      "category_created": "Se añadió una categoría.",
       "coding_rule_created": "Se añadió una regla para las líneas del banco.",
       "contact_changed": "Se cambiaron los datos de un contacto.",
       "contact_merged": "Se unieron dos contactos en uno.",
       "distribution_recorded": "Se registró un pago a los propietarios.",
-      "filing_input_identifier_read": "Se consultó un número fiscal para una presentación.",
-      "filing_input_saved": "Se guardaron datos para una presentación.",
-      "filing_pack_approved": "Se aprobó una presentación.",
-      "filing_pack_built": "Se preparó una presentación.",
-      "filing_pack_exported": "Se descargó una presentación.",
-      "filing_recorded_filed": "Se marcó una presentación como presentada.",
-      "filing_recorded_paid": "Se marcó una presentación como pagada.",
+      "filing_input_identifier_read": "Se consultó un número fiscal para una declaración.",
+      "filing_input_saved": "Se guardaron datos para una declaración.",
+      "filing_pack_approved": "Se aprobó una declaración.",
+      "filing_pack_built": "Se preparó una declaración.",
+      "filing_pack_exported": "Se descargó una declaración.",
+      "filing_recorded_filed": "Se marcó una declaración como presentada.",
+      "filing_recorded_paid": "Se marcó una declaración como pagada.",
       "financial_year_created": "Se añadió un año.",
       "financial_year_dates_updated": "Se cambiaron las fechas de un año.",
       "financial_year_closed": "Se cerró un año.",
@@ -281,7 +310,7 @@
       "ledger_account_added": "Se añadió una categoría a los libros.",
       "ledger_account_renamed": "Se cambió el nombre de una categoría de los libros.",
       "ledger_adjustment_recorded": "Se añadió una corrección a los libros.",
-      "ledger_heading_mapped": "Se enlazó una categoría de facturas con los libros.",
+      "ledger_heading_mapped": "Se enlazó una categoría con los libros.",
       "loan_created": "Se añadió un préstamo.",
       "loan_repayment_split": "Se separó una cuota de préstamo en capital e intereses.",
       "money_account_created": "Se añadió una cuenta de banco o efectivo.",
@@ -311,7 +340,7 @@
   },
   "members": {
     "title": "Personas con acceso",
-    "intro": "Invita a tu contable o a quien solo necesite mirar. Entran con el correo que invitas y abren el enlace.",
+    "intro": "Tu contable, o alguien que solo necesita mirar.",
     "roles": {
       "owner_admin": "Propietario",
       "general_admin": "Gestor",
@@ -330,7 +359,6 @@
     "sent": "Invitación creada. Envía este enlace a {email} si el correo no llega:",
     "linkOnce": "El enlace se muestra una sola vez.",
     "pending": "Esperando respuesta",
-    "none": "Aún no hay invitaciones.",
     "status": {
       "open": "Abierta hasta el {date}",
       "accepted": "Aceptada",
@@ -347,13 +375,11 @@
       "title": "Acepta tu invitación",
       "intro": "Te invitaron a ver los libros de un negocio. Entra con el correo que se invitó y luego acepta.",
       "button": "Aceptar",
-      "done": "Ya tienes acceso.",
-      "open": "Abrir el negocio",
       "errors": {
-        "INVITATION_NOT_FOUND": "Esta invitación no existe.",
+        "INVITATION_NOT_FOUND": "No encontramos esta invitación. Pide un enlace nuevo al propietario.",
         "INVITATION_EXPIRED": "Esta invitación ha caducado. Pide una nueva al propietario.",
-        "INVITATION_REVOKED": "Esta invitación fue retirada.",
-        "INVITATION_USED": "Esta invitación ya se usó.",
+        "INVITATION_REVOKED": "Esta invitación fue retirada. Pregunta al propietario si aún necesitas acceso.",
+        "INVITATION_USED": "Esta invitación ya se usó. Si fuiste tú, el negocio está en tu lista.",
         "INVITATION_EMAIL_MISMATCH": "Has entrado con un correo distinto del invitado.",
         "ALREADY_MEMBER": "Ya tienes acceso a este negocio.",
         "GENERIC": "No se pudo aceptar la invitación."
@@ -361,8 +387,6 @@
     },
     "people": {
       "title": "Personas",
-      "description": "Todas las personas que pueden abrir {business} y lo que puede hacer cada una.",
-      "descriptionNoName": "Todas las personas que pueden abrir este negocio y lo que puede hacer cada una.",
       "listTitle": "Personas con acceso",
       "notAllowed": "Solo el propietario y los gestores pueden ver quién tiene acceso. Tu rol es {role}.",
       "you": "Tú",
@@ -371,8 +395,6 @@
       "makeManager": "Hacer gestor",
       "removeAccess": "Quitar acceso",
       "transfer": "Transferir propiedad",
-      "more": "Más",
-      "actionFor": "{action}: {person}",
       "thisRole": "{role} sin correo visible",
       "makeManagerTitle": "¿Hacer gestor a {person}?",
       "makeManagerBody": "Un gestor puede aprobar a quienes piden acceso y quitar administrativos. Para deshacerlo tendrás que quitarle el acceso; después podrá volver a pedirlo.",
@@ -420,8 +442,7 @@
     },
     "requests": {
       "title": "Solicitudes de acceso",
-      "description": "Personas que han pedido acceso a {business}. Si apruebas a alguien, pasa a ser administrativo: puede registrar y cambiar todo en los libros.",
-      "descriptionNoName": "Personas que han pedido acceso a este negocio. Si apruebas a alguien, pasa a ser administrativo: puede registrar y cambiar todo en los libros.",
+      "descriptionNoName": "Personas que han pedido acceso a este negocio.",
       "listTitle": "Esperan tu respuesta",
       "wants": "Quiere entrar como {role}",
       "unknownPerson": "Alguien sin correo registrado",
@@ -429,14 +450,12 @@
       "reject": "Rechazar",
       "approveFor": "Aprobar solicitud de {person}",
       "rejectFor": "Rechazar solicitud de {person}",
-      "rejectTitle": "¿Rechazar la solicitud de {person}?",
-      "rejectBody": "No tendrá acceso. Podrá volver a pedirlo más adelante.",
       "cancel": "Cancelar",
       "approved": "{person} ya puede abrir el negocio como administrativo.",
       "rejected": "Solicitud de {person} rechazada.",
       "emptyTitle": "Nadie está esperando",
       "empty": "Cuando alguien pida acceso, aparecerá aquí. Para añadir a tu contable, invítale desde Personas.",
-      "emptyLink": "Personas",
+      "emptyLink": "Invitar a alguien",
       "notAllowed": "No tienes permiso para revisar solicitudes de acceso. Solo el propietario y los gestores pueden.",
       "errors": {
         "network": "No pudimos conectar con LedgerHarbour. Revisa tu conexión e inténtalo de nuevo.",
@@ -446,18 +465,22 @@
         "hidden": "Esta solicitud ya no está disponible.",
         "generic": "No pudimos completarlo. Inténtalo de nuevo."
       },
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "approveTitle": "¿Dejar que {person} cambie tus libros?",
+      "approveBody": "Podrá anotar y cambiar todo y hacer las nóminas. Si es tu contable, rechaza esto e invítale desde Personas: así podrá leer, pero no cambiar nada.",
+      "approveConfirm": "Dejar entrar",
+      "unknownHint": "No podemos decirte quién es. Si no lo esperabas, recházalo."
     },
     "danger": {
       "title": "Copia de seguridad y cierre",
-      "badgeOpen": "Activo",
       "badgePaused": "En pausa",
       "statusPaused": "Este negocio está en pausa. No se puede añadir ni cambiar nada hasta que el equipo de LedgerHarbour lo reactive. Tus registros se conservan.",
-      "whoBody": "Solo puede hacerlo el equipo de LedgerHarbour: escríbenos. Pausar detiene el trabajo nuevo y no borra nada.",
+      "whoBody": "Solo puede hacerlo el equipo de LedgerHarbour. Pausar detiene el trabajo nuevo y no borra nada.",
       "alonePeople": "¿Solo quieres que alguien deje de entrar?",
       "alonePeopleLink": "Ver las personas",
       "aloneArchive": "Copia de seguridad",
-      "closingTitle": "Pausar o cerrar el negocio"
+      "closingTitle": "Pausar o cerrar el negocio",
+      "ownerOnly": "Solo el propietario puede descargarlo todo."
     },
     "projects": {
       "title": "Proyectos",
@@ -466,7 +489,7 @@
       "addTitle": "Pedir un proyecto",
       "label": "Nombre del proyecto",
       "hint": "Por ejemplo, Región norte.",
-      "submit": "Enviar solicitud",
+      "submit": "Pedirlo",
       "submitting": "Enviando…",
       "listTitle": "Tus proyectos",
       "askedOn": "Pedido el {date}",
@@ -478,16 +501,19 @@
         "unknown": "Estado desconocido"
       },
       "emptyTitle": "Aún no hay proyectos",
-      "empty": "Pide el primero arriba.",
+      "empty": "No necesitas ningún proyecto para llevar tus libros.",
       "invalid": "Escribe un nombre de proyecto.",
       "submitError": "No se pudo enviar la solicitud. Inténtalo de nuevo.",
       "loadError": "No pudimos cargar tus proyectos.",
       "sent": "Solicitud enviada para {name}. Aparece como Pendiente de aprobación hasta que se revise.",
       "retry": "Reintentar"
-    }
+    },
+    "sentNoLink": "Envía este enlace a {email}. El correo que mandamos no lo lleva.",
+    "inviteAnother": "Invitar a otra persona",
+    "past": "Invitaciones anteriores ({count})"
   },
   "archive": {
-    "description": "Todos tus documentos, los asientos de los libros y el registro de actividad, en un archivo. La aplicación conserva tus registros diez años.",
+    "description": "Todos tus documentos, los asientos de los libros y el registro de actividad, en un archivo .zip. La aplicación conserva tus registros diez años.",
     "download": "Descargar todo"
   },
   "explain": {
@@ -496,11 +522,10 @@
     "rules": "Las reglas que hay detrás",
     "name": "Regla",
     "value": "Valor",
-    "from": "Desde",
-    "readOn": "Leída el",
+    "from": "En vigor desde",
+    "readOn": "Lo comprobamos el",
     "source": "Página oficial",
     "notAdvice": "Esto explica cómo la aplicación calculó su propia cifra. No es asesoramiento fiscal.",
-    "notFound": "No hay nada que explicar para esta cifra.",
     "figures": {
       "gst_box_1": "La casilla 1 suma tus ventas del periodo sin GST, sin contar las ventas exentas.",
       "gst_box_2": "La casilla 2 suma las ventas a tipo cero y las ventas hechas como entidad de servicios internacionales.",
@@ -573,7 +598,8 @@
     "phrases": {
       "returnDue": "El último día del mes siguiente al periodo. Si el periodo no acaba a final de mes, 30 días después de que acabe.",
       "paymentDates": "30 de noviembre del mismo año, 31 de mayo del siguiente y el resto el 30 de noviembre del siguiente."
-    }
+    },
+    "seeRule": "Ver la regla que hay detrás"
   },
   "auto": {
     "sentence": "Este mes la app registró sola {work}.",
@@ -583,5 +609,14 @@
     "lines": "{count} líneas del banco",
     "and": "{first} y {second}",
     "see": "Ver actividad"
+  },
+  "incomplete": {
+    "result": "Resultado hasta ahora",
+    "linkOne": "Falta por enlazar 1 categoría del libro de tu contable: aquí falta dinero",
+    "link": "Faltan por enlazar {count} categorías del libro de tu contable: aquí falta dinero",
+    "linkNote": "Lo que anotaste antes de enlazar sigue fuera.",
+    "sort": "Hay pagos sin categoría: estas cifras van a cambiar",
+    "books": "Aquí faltan apuntes. No puedes arreglarlo tú: pide a quien lleva la aplicación que actualice los libros.",
+    "unknown": "Hay dinero sin clasificar: estas cifras van a cambiar."
   }
 }

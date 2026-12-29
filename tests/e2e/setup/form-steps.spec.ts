@@ -118,8 +118,12 @@ test("a sales invoice: two questions and a check before it takes its number", as
   await expect(form.locator("dl")).toContainText("£300.00");
   await shot(page, "steps-invoice-3-390");
   await form.getByRole("button", { name: "Create invoice" }).click();
-  await expect(page.locator(".lh-toast").filter({ hasText: "Harbour Cafe" })).toBeVisible();
-  // The first invoice closes the form: opened again, it is empty and at its first question.
+  // Made, it opens on its own page: it still has to be sent.
+  await expect(page).toHaveURL(/\/sales\/invoices\/[^/?]+\?/);
+  await expect(page.getByText(/^Invoice INV-\d{4} is ready\./)).toContainText("Harbour Cafe");
+  // With an invoice in the list the form is closed: opened again, it is empty and at its first question.
+  await page.goto(`/business/${businessId}/sales?locale=en`);
+  await expect(page.getByRole("row").filter({ hasText: "Harbour Cafe" })).toBeVisible(firstCompile);
   await expect(form).toHaveJSProperty("open", false);
   await form.locator("summary").press("Enter");
   await expectStep(page, form, 1, 3, "Who is the invoice for?");
@@ -129,21 +133,22 @@ test("a sales invoice: two questions and a check before it takes its number", as
 test("a day's takings: the cash account is only asked when there is cash", async ({ page }) => {
   await page.goto(`/business/${businessId}/sales?locale=en&tab=takings`);
   const form = disclosure(page, "Record takings");
-  await expectStep(page, form, 1, 2, "How much came in, and how?");
-  await form.getByLabel("Date of the takings").fill("2026-12-05");
-  await form.getByLabel("Paid by").selectOption("cash");
-  await expectStep(page, form, 1, 3, "How much came in, and how?");
-  await form.getByLabel("Amount taken, GST included").fill("85.50");
-  await shot(page, "steps-takings-1-390");
-  await next(form);
-  await expectStep(page, form, 2, 3, "What was the money for?");
-  await next(form);
-  await expectStep(page, form, 3, 3, "Where does the cash go?");
+  // One screen: the day, and what came in by card and in cash.
+  await form.getByLabel("Date of the takings").fill("2026-12-05", firstCompile);
+  await form.getByLabel("Card, GST included").fill("10");
+  await expect(form.getByLabel("Cash account")).toHaveCount(0);
+  await expect(form.getByLabel("File the cash under")).toHaveCount(0);
+  await form.getByLabel("Card, GST included").fill("");
+  await form.getByLabel("Cash, GST included").fill("85.50");
+  // The only cash account comes chosen.
+  await expect(form.getByLabel("Cash account").locator("option:checked")).toHaveText("Cash float");
   await form.getByLabel("File the cash under").selectOption({ index: 1 });
-  await shot(page, "steps-takings-3-390");
-  await form.getByRole("button", { name: "Record takings" }).click();
+  await expectNoOverflow(page, "takings");
+  await expectTargets(page, "takings");
+  await shot(page, "steps-takings-390");
+  await form.getByRole("button", { name: "Record £85.50" }).click();
   await expect(page.locator(".lh-toast").filter({ hasText: /^Takings of .* recorded: £85\.50\./ })).toBeVisible();
-  await expectStep(page, form, 1, 2, "How much came in, and how?");
+  await expect(form.getByLabel("Cash, GST included")).toHaveValue("");
 });
 
 test("a card payout: a figure that cannot be right goes back to where it was typed", async ({ page }) => {
@@ -151,15 +156,15 @@ test("a card payout: a figure that cannot be right goes back to where it was typ
   const form = disclosure(page, "Record a payout");
   await expect(form.getByLabel("Card provider")).toBeVisible(firstCompile);
   await form.getByLabel("Card provider").fill("Example Cards");
-  await form.getByLabel("Card takings covered").fill("10");
+  await form.getByLabel("Card sales before fees").fill("10");
   await next(form);
   await expectStep(page, form, 2, 2, "What did the card company take off?");
   await form.getByLabel("Fees taken").fill("25");
   // The fees are more than the takings: the server would refuse it, and the figure to correct is one step back.
   await form.getByRole("button", { name: "Record payout" }).click();
   await expectStep(page, form, 1, 2, "Which payout is it?");
-  await expect(form.getByLabel("Card takings covered")).toBeFocused();
-  await form.getByLabel("Card takings covered").fill("100");
+  await expect(form.getByLabel("Card sales before fees")).toBeFocused();
+  await form.getByLabel("Card sales before fees").fill("100");
   await next(form);
   await expectStep(page, form, 2, 2, "What did the card company take off?");
   await expect(form.getByText("You should receive: £75.00")).toBeVisible();
@@ -177,15 +182,22 @@ test("the year end: something the business owns, and the opening position", asyn
   await asset.getByLabel("What it is").fill("Oven");
   await next(asset);
   await asset.getByLabel("Bought on").fill("2026-05-10");
-  await asset.getByLabel("Cost (GBP)").fill("1200");
+  await asset.getByLabel("Cost", { exact: true }).fill("1200");
   await shot(page, "steps-asset-2-390");
   await next(asset);
   await expectStep(page, asset, 3, 3, "How do you use it?");
   await asset.getByRole("button", { name: "Add the asset" }).click();
   await expect(page.locator("#assets").getByRole("cell", { name: "Oven", exact: true })).toBeVisible();
+  // The list has moved, open, to what is left to confirm; the form starts again when it is opened.
+  await page.locator("#assets").getByText("Add something you bought").click();
   await expectStep(page, asset, 1, 3, "What did you buy?");
 
-  await page.locator("#opening > details > summary").click();
+  // It is for a business that traded before, among what is only for some.
+  const openOpening = async () => {
+    await page.locator("#only-if > details > summary").click();
+    await page.locator("#opening > details > summary").click();
+  };
+  await openOpening();
   const opening = page.locator("form").filter({ has: page.getByText("Save the opening position", { exact: true }) });
   await expectStep(page, opening, 1, 3, "How much was in each account?");
   await opening.getByLabel(/^Balance of Main bank/).fill("500");
@@ -198,6 +210,6 @@ test("the year end: something the business owns, and the opening position", asyn
   await expect(opening.getByText(/^Saved\. Your capital is/)).toBeVisible();
   // Saving again replaces the whole position: after a reload the form still holds what was saved.
   await page.reload();
-  await page.locator("#opening > details > summary").click();
+  await openOpening();
   await expect(opening.getByLabel(/^Balance of Main bank/)).toHaveValue("500.00");
 });

@@ -1,6 +1,7 @@
 import { api } from "../capture/capture-helpers";
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
+import { moreAction } from "../helpers/more-menu";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 import { relayFetches } from "./relay-fetch";
@@ -32,7 +33,8 @@ test("«Not needed» has a way back, at once and later from Documents", async ({
   await expect(paper).toHaveCount(0);
   await page.goto(`/business/${businessId}/documents?locale=en`);
   const others = page.locator("#other-papers");
-  await others.getByRole("button", { name: /^It is an invoice/ }).click(firstCompile);
+  await expect(others.getByRole("listitem")).toHaveCount(1, firstCompile);
+  await moreAction(others.getByRole("listitem"), "It is an invoice");
   await expectToast(page, "Back with your invoices.");
   await expect(page.getByTestId("document-row").filter({ hasText: "fail-reading-aside.pdf" })).toBeVisible(firstCompile);
   await expect(others).toHaveCount(0);
@@ -51,7 +53,9 @@ test("who only consults is told so on the upload page, with nothing to press; an
   const path = invite.path ?? new URL(invite.link!).pathname + new URL(invite.link!).search;
   await viewer.goto(`${path}${path.includes("?") ? "&" : "?"}locale=en`);
   await viewer.getByRole("button", { name: "Accept" }).click(firstCompile);
-  await expect(viewer.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible(firstCompile);
+  // Accepting opens the business.
+  await expect(viewer).toHaveURL(new RegExp(`/business/${businessId}\\?`), firstCompile);
+  await expect(viewer.locator("#main h1")).toBeAttached(firstCompile);
   await viewer.goto(`/business/${businessId}/upload?locale=en`);
   await expect(viewer.locator("#main").getByRole("heading", { level: 1 })).toBeVisible(firstCompile);
   await expect(viewer.locator("#main")).toContainText("Your access here is only for looking");

@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import type { OwnerMoneyLine } from "@/modules/bank/owner-money";
-import { parsePounds } from "@/modules/accounting/money";
-import { formatDate, formatMoney } from "@/ui/format";
+import { parsePounds, sumPence } from "@/modules/accounting/money";
+import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
 import { Badge, Button, Field, TextInput } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import { Disclosure, LoadGate } from "./bank-ui";
-import { today, useFocusOnErrors, useLoad, type Ctx } from "./bank-shared";
+import { fill, today, useFocusOnErrors, useLoad, type Ctx } from "./bank-shared";
 
 export function OwnerSection({ ctx }: { ctx: Ctx }) {
   const { copy } = ctx;
@@ -30,23 +30,16 @@ export function OwnerSection({ ctx }: { ctx: Ctx }) {
     setApplied({ from, to });
   };
 
+  const sumOf = (data: OwnerMoneyLine[], out: boolean) => formatMoney(sumPence(data.filter((line) => (line.label === "owner_took_out") === out).map((line) => Math.abs(parsePounds(line.movement.amount)))));
+
   return (
     <section aria-labelledby="bank-owner-title">
       <Disclosure id="owner" headingId="bank-owner-title" title={text.title} forceOpen={Object.keys(fields).length > 0}>
         <p className={styles.muted}>{text.help}</p>
-        <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={show} noValidate>
-          <div className={styles.grid2}>
-            <Field label={text.from}>
-              {(control) => <TextInput {...control} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}
-            </Field>
-            <Field label={text.to} error={fields.to}>
-              {(control) => <TextInput {...control} type="date" value={to} onChange={(event) => setTo(event.target.value)} />}
-            </Field>
-          </div>
-          <div className="lh-actions"><Button type="submit" variant="secondary">{text.show}</Button></div>
-        </form>
         <LoadGate load={lines} copy={copy}>
           {(data) => data.length === 0 ? <p className={styles.muted}>{text.empty}</p> : (
+            <>
+            <p className={styles.line}><strong>{fill(text.totals, { range: formatDateRange(applied.from, applied.to, ctx.locale), in: sumOf(data, false), out: sumOf(data, true) })}</strong></p>
             <ul className={styles.rows} aria-busy={lines.loading}>
               {data.map((line) => (
                 <li className={styles.row} key={line.movement.id}>
@@ -59,8 +52,22 @@ export function OwnerSection({ ctx }: { ctx: Ctx }) {
                 </li>
               ))}
             </ul>
+            </>
           )}
         </LoadGate>
+        <Disclosure headingId="bank-owner-dates-title" title={text.changeDates} level={3} forceOpen={Object.keys(fields).length > 0}>
+          <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={show} noValidate>
+            <div className={styles.grid2}>
+              <Field label={text.from}>
+                {(control) => <TextInput {...control} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}
+              </Field>
+              <Field label={text.to} error={fields.to}>
+                {(control) => <TextInput {...control} type="date" value={to} onChange={(event) => setTo(event.target.value)} />}
+              </Field>
+            </div>
+            <div className="lh-actions"><Button type="submit" variant="secondary">{text.show}</Button></div>
+          </form>
+        </Disclosure>
       </Disclosure>
     </section>
   );

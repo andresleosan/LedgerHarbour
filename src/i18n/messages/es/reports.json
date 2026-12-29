@@ -52,9 +52,9 @@
     "options": "Otras fechas y opciones"
   },
   "periods": {
-    "range": "{from} a {to}",
+    "range": "{from} – {to}",
     "at": "A {date}",
-    "lastYear": "Año pasado ({from} a {to})",
+    "lastYear": "Año pasado ({from} – {to})",
     "lastYearAt": "Año pasado (a {date})",
     "total": "Total"
   },
@@ -116,7 +116,8 @@
     "opening": "Saldo inicial",
     "moneyIn": "Entradas",
     "moneyOut": "Salidas",
-    "closing": "Saldo al final del mes"
+    "closing": "Saldo al final del mes",
+    "quiet": "{from} a {to}: sin entradas ni salidas"
   },
   "owed": {
     "current": "0 a 30 días",
@@ -127,7 +128,7 @@
     "total": "Total",
     "contact": "Nombre",
     "noContact": "Sin nombre en el apunte",
-    "totalRow": "Todos"
+    "totalRow": "Total"
   },
   "gst": {
     "opening": "Debido al inicio",
@@ -152,5 +153,22 @@
   },
   "pdf": {
     "generated": "Preparado a partir de tus registros el {date}. Importes en libras esterlinas."
-  }
+  },
+  "answer": {
+    "made": "Has ganado {amount}",
+    "lost": "Has perdido {amount}",
+    "madeOf": "Ingresos {income}, gastos {costs}",
+    "owns": "El negocio tiene {amount} más de lo que debe",
+    "owes": "El negocio debe {amount} más de lo que tiene",
+    "cashNow": "Según tus libros, hay {amount} en el banco y en efectivo",
+    "cashAt": "Según tus libros, había {amount} en el banco y en efectivo al final de {month}",
+    "suppliers": "Según tus libros, debes {amount} a proveedores",
+    "customers": "Según tus libros, los clientes te deben {amount}",
+    "old": "{amount} tiene más de 90 días",
+    "gstOwe": "Según tus libros, debes {amount} a Revenue Jersey",
+    "gstBack": "Según tus libros, Revenue Jersey te debe {amount}"
+  },
+  "fileIncomplete": "El PDF y el CSV también están incompletos.",
+  "seeBills": "Ver facturas sin pagar",
+  "seeSales": "Ver facturas de venta"
 }

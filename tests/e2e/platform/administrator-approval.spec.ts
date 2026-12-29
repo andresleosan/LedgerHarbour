@@ -4,8 +4,8 @@ import { createBusiness } from "../helpers/design-seed";
 
 async function signIn(page: import("@playwright/test").Page, email: string) {
   await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect.poll(async () => page.url().includes("/onboarding") || await page.getByRole("status").isVisible()).toBe(true);
 }
 

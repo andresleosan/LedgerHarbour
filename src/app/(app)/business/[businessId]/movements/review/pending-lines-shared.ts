@@ -79,6 +79,8 @@ export function matchingHeadings(headings: readonly AccountHeading[], text: stri
   return order.flatMap((group) => usual.filter((heading) => heading.group === group && headingMatches(heading, text, groupLabels[group])));
 }
 
+const SALES_INVOICE = "sales_invoice";
+
 /** How many invoices and payments of pay runs the list offers before something is typed: the ones nearest the line's day. */
 const OWED_SHOWN = 6;
 const day = (date: string) => Date.parse(date) / 86_400_000;
@@ -105,6 +107,22 @@ export function payAtRisk(owed: readonly OwedItem[], lines: readonly Pick<Statem
   const pay = owed.filter((item) => paysStaff(item.source, copy));
   const both = pay.filter((item) => item.source === "itis_payment").flatMap((tax) => pay.filter((item) => item.source === "contributions_payment" && item.label === tax.label).map((item) => [tax, item]));
   return [...pay.map((item) => [item]), ...both].find((items) => lines.some((line) => signedPence(line) === items.reduce((sum, item) => sum + item.leftPence, 0) && line.date >= `${items[0].label}-01`)) ?? [];
+}
+
+/** The unpaid sales invoice one of the lines collects to the penny: filed under a category the sale would be in the books twice. */
+export function saleAtRisk(owed: readonly OwedItem[], lines: readonly Pick<StatementQuestion, "direction" | "amountPence">[]): OwedItem | undefined {
+  return owed.find((item) => item.source === SALES_INVOICE && lines.some((line) => line.direction === "in" && signedPence(line) === item.leftPence));
+}
+
+/** How many answers a closed row offers beside it on a wide screen. */
+const ROW_ANSWERS = 3;
+
+/** The categories to file a row under without opening it: none when an invoice may be behind it, which has to be looked at first. */
+export function rowAnswers(group: Pick<LineGroup, "lines">, owed: readonly OwedItem[]): { headingId: string; label: string }[] {
+  const [{ answers }] = group.lines;
+  if (saleAtRisk(owed, group.lines)) return [];
+  const headings = answers.flatMap((answer) => (answer.kind === "heading" ? [{ headingId: answer.headingId, label: answer.label }] : []));
+  return headings.length < answers.length ? [] : headings.slice(0, ROW_ANSWERS);
 }
 
 /** Whether something that is not a category has what was typed, or belongs in the whole list. */

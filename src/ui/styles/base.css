@@ -10,6 +10,8 @@
 :where(button, [role="button"]) { font: inherit; }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
 :where(.lh-on-dark, .invoice-hero, .review-preview) :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline-color: var(--lh-focus-inverse); }
+/* A heading that takes the focus for the screen reader is not something to press. */
+:where(h1, h2)[tabindex="-1"]:focus-visible { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 899.98px) {
   :where(html) { scroll-padding-bottom: calc(var(--lh-tabbar-h) + env(safe-area-inset-bottom) + var(--lh-space-4)); scroll-padding-top: var(--lh-space-4); }

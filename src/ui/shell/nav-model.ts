@@ -30,7 +30,9 @@ const PAGES_UNDER_TAB: Record<string, readonly string[]> = {
 export const SETTINGS_LIST = "/settings";
 
 /** Pages that only mark their section in the menu, without its tabs. */
-const PAGES_UNDER_SECTION: Record<string, readonly string[]> = { reports: ["/explain"], profile: ["/setup", SETTINGS_LIST] };
+const PAGES_UNDER_SECTION: Record<string, readonly string[]> = {
+  home: ["/setup"], reports: ["/explain"], calendar: ["/explain/gst", "/explain/yearend"], payroll: ["/explain/payroll"], profile: [SETTINGS_LIST],
+};
 
 function labelOf(key: keyof typeof messages.en.ui.shell.nav): Label {
   return { en: messages.en.ui.shell.nav[key], es: messages.es.ui.shell.nav[key] };
@@ -108,7 +110,7 @@ export function placeOf(sections: readonly NavSection[], businessPath: string): 
     for (const tab of section.tabs) {
       const pages = [tab.href, ...(PAGES_UNDER_TAB[tab.key] ?? [])];
       for (const href of [...pages, ...(PAGES_UNDER_SECTION[tab.key] ?? [])]) {
-        const matches = businessPath === href || (href !== "" && businessPath.startsWith(`${href}/`));
+        const matches = businessPath === href || (href !== "" && (businessPath.startsWith(`${href}/`) || businessPath.startsWith(`${href}.`)));
         if (!matches || href.length <= length) continue;
         length = href.length;
         best = { section, tab, showTabs: section.tabs.length > 1 && pages.includes(businessPath) };

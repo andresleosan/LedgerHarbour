@@ -71,6 +71,12 @@ async function openReturn(page: Page) {
   await expect(card(page, "return-title").getByLabel("Month", { exact: true })).toBeVisible();
 }
 const editForm = (page: Page, name: string) => page.getByRole("form", { name: `Edit ${name}` });
+/** A run that is in the list, by its month: a line that opens. */
+const runRow = (page: Page, month: string) => card(page, "runs-title").locator('li[id^="run-"]').filter({ hasText: month });
+const openRun = async (page: Page, month: string) => {
+  const line = runRow(page, month).first().locator(".lh-row-title").first();
+  if (await line.getAttribute("aria-expanded") === "false") await line.click();
+};
 const employeeRow = (page: Page, name: string) => card(page, "employees-title").locator("li").filter({ hasText: name });
 
 async function expectNoOverflow(page: Page, width: number) {
@@ -108,7 +114,9 @@ async function addMember(browser: { newContext(options?: BrowserContextOptions):
     const link = new URL(invite.json.link);
     await page.goto(`${link.pathname}${link.search}`);
     await page.getByRole("button", { name: "Accept" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 90_000 });
+    // Accepting opens the business.
+    await expect(page).toHaveURL(new RegExp(`/business/${ids.A}\\?`), { timeout: 90_000 });
+    await expect(page.locator("#main h1")).toBeAttached({ timeout: 90_000 });
   }
   const state = JSON.stringify(await context.storageState());
   await context.close();
@@ -188,7 +196,7 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
   await context.close();
 });
 
-test("pay runs: five explain links, a dialog before adding to the books, a different id for each calculation, payslips", async ({ browserWithDiagnostics: browser }) => {
+test("pay runs: five explain links, adding to the books with its way back, a different id for each calculation, payslips", async ({ browserWithDiagnostics: browser }) => {
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const calls = recordCalls(page);
   await openPayroll(page, ids.A);
@@ -200,21 +208,14 @@ test("pay runs: five explain links, a dialog before adding to the books, a diffe
   const hrefs = await links.evaluateAll((anchors) => anchors.map((anchor) => decodeURIComponent((anchor as HTMLAnchorElement).getAttribute("href") ?? "")));
   for (const key of ["gross", "tax", "contributions", "employer", "net"]) expect(hrefs.some((href) => href.includes(`/explain/payroll.${key}`)), key).toBe(true);
   for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-  // Every run in the list has its five links (the older ones sit inside closed disclosures).
+  // Every run in the list has its five links once it is open.
+  const closed = card(page, "runs-title").locator('li[id^="run-"] > .lh-row-head > button[aria-expanded="false"]');
+  while (await closed.count() > 0) await closed.first().click();
   const runCount = (await apiCall(page, "runs", `/api/businesses/${ids.A}/payroll/runs`, "GET")).json.runs.length as number;
   await expect(page.locator('a[href*="/explain/payroll."]')).toHaveCount(5 * runCount);
 
-  // The payments note, and the masked-numbers note is not for the owner.
-  await expect(card(page, "runs-title").getByText("Pay your staff and the two monthly payments from your own bank.")).toBeVisible();
-
-  // Add to my books: the dialog names the month and the pay to staff; Escape sends nothing.
-  await card(page, "runs-title").getByRole("button", { name: "Add to my books" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: /November 2026/ })).toBeVisible();
-  await expect(dialog).toContainText("Pay to staff:");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  expect(calls.filter((call) => call.method === "POST" && call.path.endsWith("/post"))).toEqual([]);
+  // Who pays, said on the page: not the app.
+  await expect(page.getByText("You make the payments yourself.")).toBeVisible();
 
   // The payslip of a calculated run opens in a new tab.
   const payslip = page.getByRole("link", { name: /Payslip \(PDF\): Alex Example/ }).first();
@@ -243,9 +244,34 @@ test("pay runs: five explain links, a dialog before adding to the books, a diffe
   expect(bodies[0].payRunId).not.toBe(bodies[1].payRunId);
   expect(bodies[0]).toMatchObject({ period: "2026-05", runDate: "2026-05-28", lines: [{ employeeId: expect.any(String) }] });
 
+  // Adding to the books asks nothing first, because it can be taken back: "Undo" asks, and Escape leaves the run where it is.
+  const may = runRow(page, "May 2026");
+  await openRun(page, "May 2026");
+  await Promise.all([
+    page.waitForRequest(isPayrollCall("POST", /\/runs\/[^/]+\/post$/)),
+    may.getByRole("button", { name: "Add to my books" }).click(),
+  ]);
+  await expectToast(page, "The May 2026 pay run was added to your books.");
+  await expect(may.getByRole("button", { name: /^May 2026 In your books/ })).toBeVisible();
+  const undo = page.locator(".lh-toast").getByRole("button", { name: "Undo" });
+  await undo.click();
+  const undoing = page.getByRole("dialog");
+  await expect(undoing.getByRole("heading", { name: "Cancel the May 2026 pay run?" })).toBeVisible();
+  await expect(undoing).toContainText("It comes out of your books and stays in the list as cancelled.");
+  await page.keyboard.press("Escape");
+  await expect(undoing).toBeHidden();
+  expect(calls.filter((call) => call.path.endsWith("/void"))).toEqual([]);
+  await may.getByRole("button", { name: "Cancel this run" }).click();
+  await undoing.getByRole("button", { name: "Cancel this run" }).click();
+  await expectToast(page, "The May 2026 pay run is cancelled and out of your books.");
+  await expect(may.getByText("Cancelled")).toBeVisible();
+  const kept = (await apiCall(page, "runs", `/api/businesses/${ids.A}/payroll/runs`, "GET")).json.runs as Array<{ period: string; status: string }>;
+  expect(kept.filter((run) => run.period === "2026-05").map((run) => run.status)).toEqual(["void"]);
+  calls.length = 0;
+
   // Cancelling a run goes through a dialog too; keeping it sends nothing, cancelling sends the void request.
-  const april = page.locator("details").filter({ hasText: "April 2026" });
-  await april.locator("summary").click();
+  const april = runRow(page, "April 2026");
+  await openRun(page, "April 2026");
   await april.getByRole("button", { name: "Cancel this run" }).click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Cancel the April 2026 pay run?" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
@@ -293,8 +319,8 @@ test("import: its own month and pay date, and the body is exactly period, runDat
   expect(Object.keys(body).sort()).toEqual(["csv", "period", "runDate"]);
   expect(body).toMatchObject({ period: "2026-03", runDate: "2026-03-28", csv });
   await expectToast(page, "The summary was added to your books.");
-  const march = page.locator("details").filter({ hasText: "March 2026" });
-  await march.locator("summary").click();
+  const march = runRow(page, "March 2026");
+  await openRun(page, "March 2026");
   await expect(march.getByText("Imported", { exact: true })).toBeVisible();
   // The same month corrected: it asks once, and a tap puts it in the place of the first.
   await form.getByLabel("Monthly summary (CSV)").fill(csv.replace("3000.00", "3100.00").replace("2160.00", "2260.00"));
@@ -461,7 +487,7 @@ for (const name of ["390", "1280"] as const) {
     await expectToast(page, "The tax and social security numbers are still missing.");
     await expect(employeeRow(page, person).getByText("Numbers missing", { exact: true })).toBeVisible();
 
-    // 2. Include them, work the run out for December and add it to the books through the dialog.
+    // 2. Include them, work the run out for December and add it to the books.
     await openRunForm(page);
     await runForm(page).getByLabel("Month", { exact: true }).fill("2026-12");
     await runForm(page).getByLabel("Pay date").fill("2026-12-28");
@@ -475,11 +501,13 @@ for (const name of ["390", "1280"] as const) {
     const runsCard = card(page, "runs-title");
     await expect(runsCard.getByRole("heading", { level: 2, name: "December 2026" }).first()).toBeVisible();
     await runsCard.getByRole("button", { name: "Add to my books" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Add to my books" }).click();
     await expectToast(page, "The December 2026 pay run was added to your books.");
     // A toast never repeats a status badge's words.
     await expect(page.locator(".lh-toast").last()).not.toContainText(/in your books/i);
-    await expect(runsCard.getByText("In your books", { exact: true }).first()).toBeVisible();
+    const posted = runsCard.getByRole("button", { name: /^December 2026 In your books/ });
+    await expect(posted.first()).toBeVisible();
+    // The run stays open with what is left for the owner to do.
+    await expect(runsCard.getByRole("heading", { name: "What you do now" }).first()).toBeVisible();
 
     // 3. The return for that month names the person and cannot be shown yet.
     await openReturn(page);

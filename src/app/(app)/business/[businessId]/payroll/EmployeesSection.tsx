@@ -124,8 +124,6 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
               const numbersMissing = !employee.identifiersComplete;
               const facts = [
                 employee.payBasis === "salary" ? fill(text.salaryLine, { amount: money(employee.monthlySalary) }) : fill(text.hourlyLine, { amount: money(employee.hourlyRate) }),
-                copy.methods[employee.paymentMethod],
-                copy.contracts[employee.contractType],
                 ...(employee.itisRatePercent === null ? [text.noNotice] : []),
               ];
               const target = editing?.id === employee.id ? editing : null;

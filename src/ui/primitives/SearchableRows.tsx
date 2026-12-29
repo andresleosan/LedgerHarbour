@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 
 import { Button } from "./Button";
 import { matchesSearch } from "./list-search";
+import { Rows } from "./Row";
 import { SearchBox, useAddressSearch } from "./SearchBox";
 import { fillText } from "./use-capture-text";
 import { useUiText } from "./use-ui-text";
@@ -12,10 +13,10 @@ import { useUiText } from "./use-ui-text";
 export const SEARCH_FROM = 9;
 const PAGE = 50;
 
-export interface SearchableRow { id: string; /** Everything the row can be found by. */ text: string; /** The `<li>`. */ row: ReactNode }
+export interface SearchableRow { id: string; /** Everything the row can be found by. */ text: string; /** A `Row`. */ row: ReactNode }
 
 /** A list of rows that can be long: a search box from nine rows up, and fifty at a time. */
-export function SearchableRows({ rows, label, searchLabel, className }: { rows: SearchableRow[]; label: string; searchLabel: string; className: string }) {
+export function SearchableRows({ rows, label, searchLabel }: { rows: SearchableRow[]; label: string; searchLabel: string }) {
   const { ui } = useUiText();
   const copy = ui.search;
   const [query, setQuery] = useAddressSearch();
@@ -27,7 +28,7 @@ export function SearchableRows({ rows, label, searchLabel, className }: { rows: 
     <div className="lh-searchable">
       {rows.length >= SEARCH_FROM || searching ? <SearchBox label={searchLabel} value={query} onChange={(next) => { setQuery(next); setVisible(PAGE); }} /> : null}
       <p className="sr-only" role="status">{searching ? fillText(found.length === 1 ? copy.foundOne : copy.found, { n: found.length }) : ""}</p>
-      {shown.length > 0 ? <ul className={className} aria-label={label}>{shown.map((row) => row.row)}</ul> : (
+      {shown.length > 0 ? <Rows label={label}>{shown.map((row) => row.row)}</Rows> : (
         <div className="lh-search-none">
           <p>{fillText(copy.none, { q: query.trim() })}</p>
           <Button variant="secondary" onClick={() => setQuery("")}>{copy.clear}</Button>

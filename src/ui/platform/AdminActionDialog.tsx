@@ -21,9 +21,11 @@ export interface AdminActionDialogProps {
   verb: string;
   tone: "danger" | "default";
   withDate: boolean;
+  /** The reason it opens with, for the actions that need no explaining. It can be changed. */
+  defaultReason?: string;
   busy: boolean;
   error: string | null;
-  copy: { cancel: string; saving: string; reason: string; reasonHint: string; serviceExpiration: string; reasonRequired: string; dateRequired: string };
+  copy: { cancel: string; saving: string; reason: string; reasonHint: string; serviceExpires: string; reasonRequired: string; dateRequired: string };
   onSubmit: (values: AdminActionValues) => void;
   onCancel: () => void;
 }
@@ -40,7 +42,7 @@ function defaultServiceEnd(): string {
  * It stays mounted while closed, so the browser returns focus to the button that opened it.
  * Validation lives in the confirm handler; a server error is shown inside the dialog by the caller.
  */
-export function AdminActionDialog({ open, title, body, verb, tone, withDate, busy, error, copy, onSubmit, onCancel }: AdminActionDialogProps) {
+export function AdminActionDialog({ open, title, body, verb, tone, withDate, defaultReason, busy, error, copy, onSubmit, onCancel }: AdminActionDialogProps) {
   const [reason, setReason] = useState("");
   const [date, setDate] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -48,15 +50,15 @@ export function AdminActionDialog({ open, title, body, verb, tone, withDate, bus
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
 
-  // Runs after ConfirmDialog's own effect, which moves focus to a button: the first field gets it back.
+  // Runs after ConfirmDialog's own effect, which moves focus to a button: the first field gets it back, unless everything is filled in.
   useEffect(() => {
     if (!open) return;
-    setReason("");
+    setReason(defaultReason ?? "");
     setReasonError(null);
     setDateError(null);
     setDate(withDate ? defaultServiceEnd() : "");
-    (withDate ? dateRef.current : reasonRef.current)?.focus();
-  }, [open, withDate]);
+    if (defaultReason === undefined) (withDate ? dateRef.current : reasonRef.current)?.focus();
+  }, [open, withDate, defaultReason]);
 
   const confirm = () => {
     const missingReason = reason.trim() === "";
@@ -82,7 +84,7 @@ export function AdminActionDialog({ open, title, body, verb, tone, withDate, bus
       onCancel={() => { if (!busy) onCancel(); }}
     >
       {withDate ? (
-        <Field label={copy.serviceExpiration} error={dateError}>
+        <Field label={copy.serviceExpires} error={dateError}>
           {(control) => <TextInput {...control} ref={dateRef} type="date" value={date} onChange={(event) => setDate(event.target.value)} />}
         </Field>
       ) : null}

@@ -65,8 +65,8 @@ export async function seedF(browser: Browser, suffix: string): Promise<FSeed> {
   const accepted = await apiCall(owner.page, "invite accountant", `${base}/invitations`, "POST", { email: emails.accountant, role: "accountant" });
   const accountant = await person(browser, emails.accountant);
   await accountant.page.goto(`${accepted.json?.path}&${L}`, { timeout: NAV_TIMEOUT });
-  await accountant.page.getByRole("button", { name: "Accept" }).click();
-  await accountant.page.getByRole("status").filter({ hasText: "You now have access." }).waitFor({ timeout: NAV_TIMEOUT });
+  await accountant.page.getByRole("button", { name: "Accept invitation" }).click();
+  await accountant.page.waitForURL(`**/business/${businessId}**`, { timeout: NAV_TIMEOUT });
   await apiCall(owner.page, "invite pending", `${base}/invitations`, "POST", { email: emails.pendingInvite, role: "viewer" });
 
   // One request still waiting for an answer.

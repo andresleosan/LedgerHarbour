@@ -3,7 +3,7 @@
     "gst": "GST"
   },
   "title": "Declaración de GST",
-  "description": "Se calcula con tus libros. La presentas tú en la web de Revenue Jersey; aquí no se envía nada por ti.",
+  "description": "Calculada con tus libros. La envías tú a Revenue Jersey.",
   "forbidden": "No tienes acceso a las cifras de GST de este negocio.",
   "notFound": "No hemos encontrado este negocio.",
   "loadError": "No hemos podido cargar la declaración de GST. Inténtalo de nuevo en un momento.",
@@ -61,7 +61,6 @@
     "ready": "Lista",
     "empty": "Sin datos",
     "emptyHint": "No hay nada anotado en estas fechas. Si vendiste o compraste algo, añádelo antes de presentar una declaración a cero.",
-    "readyHint": "Nada en tus libros lo impide. Repasa las cifras y prepara la hoja para presentarla.",
     "blockers": {
       "uncoded_lines": "Hay dinero de este periodo que todavía no tiene categoría.",
       "bank_not_reviewed": "Tus extractos cuadran. Falta marcarlos como revisados.",
@@ -70,14 +69,18 @@
       "tray_not_empty": "Hay líneas del extracto sin categoría.",
       "not_supported": "Este negocio queda fuera de lo que la app puede preparar para el GST."
     },
-    "fixTray": "Abrir Por revisar",
     "warningsTitle": "Conviene mirar ({count})",
-    "fixBank": "Abrir Cuentas y extractos",
     "prepare": "Preparar la declaración",
-    "pending": {
-      "one": "Falta {count} cosa",
-      "other": "Faltan {count} cosas"
-    }
+    "open": "Abrir la declaración",
+    "soFar": "Ver cómo va",
+    "unsortedHint": "Mira en Libros qué es. Allí puedes pasarlo a su categoría.",
+    "already": "¿Ya la enviaste?",
+    "lines": {
+      "one": "{count} línea del banco necesita categoría",
+      "other": "{count} líneas del banco necesitan categoría",
+      "some": "Hay líneas del banco sin categoría"
+    },
+    "correction": "Hay una corrección que tienes que comunicar"
   },
   "withoutGst": {
     "title": "Apuntes sin GST ({count})",
@@ -105,7 +108,8 @@
     "interimDue": "El pago a cuenta vence el {date}.",
     "notSupportedTitle": "Fuera de lo que la app puede preparar",
     "handoff": "Tu contable necesita el paquete de traspaso, que recoge las cifras de tus libros. Se descarga en «Para tu contable».",
-    "handoffLink": "Ir a «Para tu contable»"
+    "handoffLink": "Ir a «Para tu contable»",
+    "notSupportedBody": "Tienes demasiadas ventas exentas de GST para que la app lo calcule. Necesitas un contable."
   },
   "corrections": {
     "title": "Correcciones de declaraciones anteriores",
@@ -149,7 +153,9 @@
         "order": "El fin no puede ser anterior al inicio.",
         "notOver": "Ese periodo todavía no ha terminado.",
         "description": "Di en pocas palabras qué estaba mal."
-      }
+      },
+      "which": "¿Qué declaración estaba mal?",
+      "another": "Otro periodo"
     },
     "confirmReportedTitle": "¿Registrar esta corrección como comunicada a Revenue Jersey hoy, {date}?",
     "confirmReported": "Hazlo después de haber avisado a Revenue Jersey. Aquí no se puede deshacer.",
@@ -164,5 +170,23 @@
   "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar.",
   "notRegisteredTitle": "No registrado en el GST en este periodo",
   "notRegisteredBody": "No hay nada que presentar.",
-  "showFigures": "Ver lo que recogen los libros en este periodo"
+  "showFigures": "Ver lo que recogen los libros en este periodo",
+  "soFar": {
+    "payable": "Hasta ahora debes {amount}",
+    "refundable": "Hasta ahora Revenue Jersey te debe {amount}",
+    "nil": "Hasta ahora nada que pagar: {amount}"
+  },
+  "status": {
+    "booksSay": "Tus libros dicen {amount}",
+    "toPay": "Falta pagar {amount}",
+    "ends": "Este periodo termina el {end}. Envíalo y paga antes del {due}.",
+    "canChange": {
+      "one": "Puede cambiar: falta {count} cosa.",
+      "other": "Puede cambiar: faltan {count} cosas."
+    },
+    "unknown": "No pudimos comprobar si ya la enviaste.",
+    "before": "Venció antes de que entraras. ¿Ya la enviaste y pagaste?",
+    "oldest": "Hay {count} declaraciones vencidas. Esta es la más antigua."
+  },
+  "sum": "{sales} de tus ventas − {reclaim} que puedes recuperar"
 }

@@ -6,7 +6,7 @@ import { formatDate, formatDateRange, formatDateTime, formatMoney, formatMonth }
 import { actorLabel, humanLabel } from "@/ui/labels/human-label";
 import {
   AmountInput, Badge, Button, ButtonLink, Chips, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState,
-  Notice, PageHeader, Select, Sheet, Tabs, Textarea, TextInput, focusFirstInvalid, useConfirm, useToast,
+  Notice, PageHeader, CopyButton, Row, RowMore, Rows, Select, Sheet, Tabs, Textarea, TextInput, focusFirstInvalid, useConfirm, useToast,
 } from "@/ui/primitives";
 import { useUiText } from "@/ui/primitives/use-ui-text";
 
@@ -53,6 +53,7 @@ export default function UiKitGallery() {
       <PageHeader
         title={k.title}
         description={k.sampleNote}
+        status={<Badge tone="neutral">{ui.common.sample}</Badge>}
         actions={<Button variant="primary" onClick={() => toast.show({ message: k.toastMessage })}>{k.showToast}</Button>}
       />
 
@@ -180,6 +181,7 @@ export default function UiKitGallery() {
       <section className="lh-card" aria-labelledby="kit-states" style={{ display: "grid", gap: "var(--lh-space-4)" }}>
         <h2 id="kit-states">{k.states}</h2>
         <EmptyState title={k.emptyTitle} body={k.emptyBody} action={<Button variant="primary">{k.emptyAction}</Button>} />
+        <EmptyState tone="done" title={k.toastMessage} body={k.successText} />
         <LoadingState label={k.loadingLabel} rows={2} />
         <ErrorState title={k.stateErrorTitle} body={k.stateErrorBody} retry={{ label: ui.states.retry, onClick: () => toast.show({ message: k.toastMessage, tone: "info" }) }} />
       </section>
@@ -200,6 +202,13 @@ export default function UiKitGallery() {
           <p>{k.disclosureBody}</p>
         </details>
         <div className="lh-inset">{k.inset}</div>
+        <Rows label={k.tableCaption}>
+          <Row title={SAMPLE_ROWS[0].supplier} detail={formatDate(SAMPLE_ROWS[0].due, locale)} amount={formatMoney(SAMPLE_ROWS[0].total)} href="/portfolio" />
+          <Row title={SAMPLE_ROWS[1].supplier} detail={formatDate(SAMPLE_ROWS[1].due, locale)} badge={<Badge tone="warning">{k.badgeWarning}</Badge>} amount={formatMoney(SAMPLE_ROWS[1].total)} onSelect={() => setSheetOpen(true)} />
+          <Row title={SAMPLE_ROWS[2].supplier} detail={formatDate(SAMPLE_ROWS[2].due, locale)} amount={formatMoney(SAMPLE_ROWS[2].total)} action={<RowMore name={SAMPLE_ROWS[2].supplier} actions={[{ label: k.edit, onSelect: () => toast.show({ message: k.toastMessage }) }, { label: k.open, href: "/portfolio" }]} />} />
+          <Row title={SAMPLE_ROWS[3].supplier} detail={formatDate(SAMPLE_ROWS[3].due, locale)} amount={formatMoney(SAMPLE_ROWS[3].total)}><p>{k.disclosureBody}</p></Row>
+        </Rows>
+        <div className="lh-row-actions"><CopyButton text={formatMoney(SAMPLE_ROWS[0].total)} what={k.colTotal} /></div>
         <div className="lh-row-actions">
           <Button variant="secondary">{k.edit}</Button>
           <Button variant="quiet">{k.more}</Button>

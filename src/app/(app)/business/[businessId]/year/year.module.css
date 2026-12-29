@@ -1,4 +1,4 @@
-.picker { max-width: 24rem; }
+.picker { max-width: 17rem; }
 .grid { display: grid; gap: var(--lh-space-5) var(--lh-space-8); grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); align-items: start; }
 .group { display: grid; gap: var(--lh-space-2); min-width: 0; }
 .pairs { display: grid; gap: var(--lh-space-1); margin: 0; }

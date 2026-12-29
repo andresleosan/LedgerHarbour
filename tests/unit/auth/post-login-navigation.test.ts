@@ -35,6 +35,21 @@ describe("post-login navigation", () => {
     );
   });
 
+  it("takes who comes back from Google on the sign-up page to the page they were asked for", () => {
+    const replace = vi.fn();
+
+    navigateAfterSuccessfulLogin({
+      flow: "googleRedirectCompletion",
+      mode: "register",
+      authMode: "firebase",
+      isDeterministicFirebaseTest: false,
+      locale: "en",
+      currentSearchParams: "next=%2Finvitations%2Faccept%3Ftoken%3Dabc",
+    }, replace);
+
+    expect(replace).toHaveBeenCalledWith("/auth/continue?next=%2Finvitations%2Faccept%3Ftoken%3Dabc&locale=en");
+  });
+
   it("preserves functional query parameters on Google redirect completion", () => {
     const replace = vi.fn();
 

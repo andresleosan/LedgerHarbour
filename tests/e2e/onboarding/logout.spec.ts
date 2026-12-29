@@ -2,8 +2,8 @@ import { expect, test } from "../fixtures";
 
 test("logs out from onboarding, clears the session, and redirects to login", async ({ page, context }) => {
   await page.goto("/login");
-  await page.getByLabel("Work email").fill("logout-onboarding@example.com");
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("logout-onboarding@example.com");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Signed in as");
 
   await page.goto("/onboarding");

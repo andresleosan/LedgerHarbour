@@ -6,7 +6,7 @@ import { useCaptureText } from "@/ui/primitives/use-capture-text";
 import moneyStyles from "../../_money/money.module.css";
 import { isRequired, warningText, type ReaderWarning } from "./capture-shared";
 import styles from "./review.module.css";
-import { fields, fill, ISO_DAY, MIN_APPROVAL_CONFIDENCE, type Copy, type FieldKey, type Kind } from "./review-shared";
+import { fields, ISO_DAY, MIN_APPROVAL_CONFIDENCE, type Copy, type FieldKey, type Kind } from "./review-shared";
 
 export interface ReviewFieldsProps {
   copy: Copy;
@@ -48,7 +48,7 @@ export function ReviewFields({ copy, kind, onKind, values, onValue, confidence, 
         // A stored date is ISO or empty; anything else is shown as text so that the owner can see and fix it.
         const dateAsText = DATE_FIELDS.includes(field) && value !== "" && !ISO_DAY.test(value);
         // The reader's own words say why to check it; the score is shown only when there are none.
-        const reason = warned !== undefined ? `${warned}.` : lowScore ? fill(copy.lowConfidenceHint, { n: Math.round(score * 100) }) : null;
+        const reason = warned !== undefined ? `${warned}.` : lowScore ? `${copy.lowConfidenceHint}.` : null;
         const hint = [reason, dateAsText ? copy.dateTextHint : null].filter(Boolean).join(" ") || undefined;
         const control = (props: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => {
           if (field === "notes") return <Textarea {...props} value={value} disabled={disabled} onChange={(event) => onValue(field, event.target.value)} />;

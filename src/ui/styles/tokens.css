@@ -20,7 +20,7 @@
   --lh-danger-soft: #fdeee9;
   --lh-warning-ink: #6b4708;
   --lh-warning-soft: #fff3d6;
-  --lh-focus: #8b452f;
+  --lh-focus: #17313b;
   --lh-focus-inverse: #ffffff;
   --lh-overlay: rgb(23 49 59 / 0.48);
 
@@ -68,6 +68,9 @@
   --lh-header-h: 3.5rem;
   --lh-sidebar-w: 15.5rem;
   --lh-content-max: 77.5rem;
+  --lh-page-max: 64.5rem;
+  --lh-measure: 44rem;
+  --lh-side: 20rem;
 
   /* Layers */
   --lh-z-bar: 20;

@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
+import { withLocale } from "@/i18n/locale";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { accountNameIn, STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementImportResult, StatementLineError, StatementPreview } from "@/modules/accounting/statement-import-service";
+import type { Reconciliation } from "@/modules/bank/statement-periods";
 import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput } from "@/ui/primitives";
 import { openFirstYear, useFirstYear } from "@/ui/start-books/StartBooks";
-import { formatDateRange } from "@/ui/format";
+import { formatDateRange, formatMoney } from "@/ui/format";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../../_money/money.module.css";
@@ -23,7 +25,7 @@ import { PreviewStep } from "./PreviewStep";
 
 /** The list route adds the mask of the number a statement gave the account. */
 type ListedAccount = MoneyAccountWithOpening & { accountNumberMasked?: string | null };
-type ImportNote = { count: number; rejected: StatementLineError[]; fileAlreadyImported: boolean };
+type ImportNote = { count: number; rejected: StatementLineError[]; fileAlreadyImported: boolean; /** How the statement stands against the bank; null when it could not be read. */ check: Reconciliation | null; marked?: boolean };
 const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 const isCsv = (file: File) => /\.(csv|txt)$/i.test(file.name) || file.type === "text/csv";
 
@@ -31,6 +33,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const { locale, hrefFor } = useUrlLocale();
   const copy = messages[locale].statementImport;
   const bankCopy = messages[locale].bank.import;
+  const bankWords = messages[locale].bank.statements;
   const movementCopy = messages[locale].movements;
   const ui = messages[locale].ui;
   const api = `/api/businesses/${businessId}`;
@@ -60,6 +63,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [pdf, setPdf] = useState<File | null>(null);
   const [pdfActive, setPdfActive] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The statements dropped with another one, still to be added. */
+  const [left, setLeft] = useState<string[]>([]);
   const readOnly = !canEdit || forbidden;
   // A statement needs only a year, and the first one opens it, as the first account does.
   const opensYear = firstYear && !readOnly;
@@ -152,7 +157,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     setBusy(null);
   };
 
-  const chooseFile = async (chosen: File) => {
+  const chooseFile = async (chosen: File, others: string[] = []) => {
+    setLeft((current) => [...new Set([...current, ...others])].filter((name) => name !== chosen.name));
     setPreview(null); setColumns(noColumns); setDateFormat(""); setStarts(true); setImported(null); setFileError(null); setFile(null); setAccountName(null); setNameError(null);
     let known: ListedAccount[] | null = accounts;
     if (opensYear && (isPdf(chosen) || isCsv(chosen))) {
@@ -218,13 +224,31 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     if (file && value) void runPreview(file.text, { accountId, columns: mappingFrom(columns) ? columns : undefined, dateFormat: value });
   };
 
-  const blocked = !preview ? null
+  const asking = !preview ? null
     : !mappingFrom(columns) || !preview.mapping ? copy.blocked.columns
     : preview.needsDateFormat ? copy.blocked.dateFormat
-    : preview.errors.length > 0 ? copy.blocked.errors
-    : preview.counts.toImport === 0 ? copy.blocked.nothing
-    : preview.alsoIn ? fill(copy.alsoIn.title, { account: preview.alsoIn.name })
     : null;
+  const blocked = preview !== null && (asking !== null || preview.errors.length > 0 || preview.counts.toImport === 0 || preview.alsoIn !== null);
+
+  /** The statement just imported against the bank's own balances; null when it cannot be read. */
+  const checkOf = async (periodId: string): Promise<Reconciliation | null> => {
+    if (!periodId) return null;
+    try {
+      const response = await fetch(`${api}/bank/periods`);
+      if (!response.ok) return null;
+      return (await response.json() as Reconciliation[]).find(({ period }) => period.id === periodId) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const markChecked = async (periodId: string) => {
+    setBusy("check"); setFileError(null);
+    const result = await send(`${api}/bank/periods/${periodId}`, "PATCH", { action: "reconcile" });
+    if (result.ok) setImported((current) => current && { ...current, marked: true });
+    else setFileError(pick(messages[locale].bank.errors, result.code, messages[locale].bank.page.saveError));
+    setBusy(null);
+  };
 
   const runImport = async (inBoth = false) => {
     if (!file || !preview || (blocked && !inBoth) || !year) return;
@@ -233,7 +257,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}), ...(preview.opening && starts ? { setOpening: true } : {}) });
     if (result.ok) {
       const done = result.body as StatementImportResult;
-      setImported({ count: done.imported, rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true });
+      setImported({ count: done.imported, rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true, check: await checkOf(done.statementPeriodId) });
       setFile(null); setPreview(null); setColumns(noColumns); setDateFormat("");
       focusTray.current = done.imported > 0;
       setTurn((current) => current + 1);
@@ -247,9 +271,18 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   // A PDF needs only an open year: the account can be made from the statement itself.
   const pdfReady = (year !== null || opensYear) && readerOn;
   const reading = busy === "preview";
+  const check = imported?.check ?? null;
+  const open = check !== null && check.period.status !== "reconciled" && !imported?.marked ? check : null;
+  const difference = open?.differencePence ?? 0;
+  const checkAction = imported?.marked ? undefined
+    : open?.ties ? <Button variant="secondary" busy={busy === "check"} disabled={busy !== null} onClick={() => void markChecked(open.period.id)}>{bankWords.markChecked}</Button>
+    : open && difference !== 0 ? <ButtonLink variant="secondary" href={withLocale(`/business/${businessId}/movements`, `account=${encodeURIComponent(open.period.moneyAccountId)}&from=${open.period.periodStart}&to=${open.period.periodEnd}`, locale)}>{bankWords.findDifference}</ButtonLink>
+    : <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/bank`)}>{open ? bankWords.addBalances : copy.checkBank}</ButtonLink>;
   const importedSentences = imported && (
     <>
-      <p className={styles.line}>{fill(copy.imported, { count: imported.count })}</p>
+      <p className={styles.line}>{imported.count === 1 ? copy.importedOne : fill(copy.imported, { count: imported.count })}</p>
+      {imported.marked ? <p className={styles.line}>{bankWords.markedChecked}</p>
+        : open ? <p className={styles.line}>{open.ties ? copy.matches : difference !== 0 ? fill(difference < 0 ? bankWords.appMore : bankWords.appLess, { amount: formatMoney(Math.abs(difference)) }) : copy.needsBalances}</p> : null}
       {imported.fileAlreadyImported && <p className={styles.line}>{bankCopy.alreadyImported}</p>}
       {imported.rejected.length > 0 && (
         <p className={styles.line}>
@@ -261,7 +294,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   );
 
   return (
-    <div className={styles.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} back={{ href: hrefFor(`/business/${businessId}/movements`), label: copy.back }} />
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
@@ -271,11 +304,15 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
         )
         : (
           <>
+            {!readOnly && left.length > 0 && <Notice tone="info">{fill(copy.oneAtATime, { names: left.join(", ") })}</Notice>}
+            {/* What just went in is said before the box for the next one. */}
+            {!readOnly && !pdfActive && imported && !reading && (
+              <div className={styles.narrow}><Notice tone={difference !== 0 ? "warning" : "success"} action={checkAction}>{importedSentences}</Notice></div>
+            )}
             {!readOnly && !pdfActive && (
-              <FileStep copy={copy} pdf={pdfReady} chosen={file !== null} disabled={busy !== null || pdf !== null} onFile={(chosen) => void chooseFile(chosen)}>
+              <FileStep copy={copy} pdf={pdfReady} chosen={file?.name ?? null} disabled={busy !== null || pdf !== null} onFile={(chosen, others) => void chooseFile(chosen, others)}>
                 {opensYear && newYear && <p className={styles.muted}>{fill(ui.startBooks.withYear, { range: formatDateRange(newYear.startDate, newYear.endDate, locale) })}</p>}
                 {fileError && <Notice tone="error">{fileError}</Notice>}
-                {file && <p className={styles.muted}>{fill(copy.fileChosen, { name: file.name })}</p>}
                 {file && accountName !== null && (
                   <form className={styles.rowForm} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
                     <p className={styles.line}>{copy.nameAccount}</p>
@@ -295,8 +332,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
                     )}
                   </Field>
                 )}
-                {reading ? <Notice tone="info">{copy.reading}</Notice>
-                  : imported ? <Notice tone="success" action={<ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/bank`)}>{copy.checkBank}</ButtonLink>}>{importedSentences}</Notice> : null}
+                {reading ? <Notice tone="info">{copy.reading}</Notice> : null}
               </FileStep>
             )}
 
@@ -322,8 +358,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
             )}
 
             {!readOnly && preview && file && (
-              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} blocked={blocked} starts={starts} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
-                onColumns={changeColumns} onDateFormat={changeDateFormat} onStarts={setStarts} onImport={() => void runImport()} />
+              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} asking={asking} year={year} yearHref={hrefFor(`/business/${businessId}/settings/accounts`)} movementsHref={hrefFor(`/business/${businessId}/movements`)} starts={starts} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
+                onColumns={changeColumns} onDateFormat={changeDateFormat} onStarts={setStarts} onImport={() => void runImport()} onOtherFile={() => document.getElementById("statement-file")?.click()} />
             )}
 
             {turn > 0 ? (

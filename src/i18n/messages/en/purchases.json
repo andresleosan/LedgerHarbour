@@ -28,11 +28,15 @@
     "oneInvoice": "1 invoice",
     "manyInvoices": "{count} invoices",
     "noInvoices": "No invoices",
-    "unpaid": "{amount} unpaid",
     "credit": "{amount} in your favour",
     "invoicesOf": "Invoices from {name}",
     "noDate": "No date",
-    "nav": "Suppliers"
+    "nav": "Suppliers",
+    "toPay": "{amount} to pay",
+    "toPayWord": "to pay",
+    "toReview": "{n} to review",
+    "nothingToPay": "Nothing to pay",
+    "mergeFound": "Same supplier? {from} and {into}"
   },
   "gst": {
     "treatmentLabel": "GST treatment",
@@ -73,7 +77,7 @@
       "other": "Something else",
       "bank_statement": "A bank statement"
     },
-    "typeHint": "Anything other than an invoice or receipt is filed safely and kept for your records. It is not read or turned into an invoice.",
+    "typeHint": "Kept with your records. Not read.",
     "yearLabel": "Which year is it for?",
     "stored": "Filed. It is kept with your records and has not been read."
   }

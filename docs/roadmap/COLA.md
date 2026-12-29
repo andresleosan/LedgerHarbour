@@ -10,3 +10,4 @@
 | LH-081 · Por revisar: el dueño dice qué es un pago y la IA propone dónde va | operador | Luis dice «sí» a preparar Google Cloud para la IA (proyecto con facturación y alerta, Vertex AI, Claude Opus 5.5 en Model Garden y una cuenta de servicio), con los pasos del 17-dic. | 0 |
 | LH-091 · Emparejar un traspaso entre cuentas propias que sale un día y llega otro | contable | El contable (o Luis) confirma que un traspaso entre cuentas propias de días distintos se asienta con una cuenta de traspasos en curso, cada lado en su fecha, y cuántos días de diferencia se aceptan. | 0 |
 | LH-098 · Segunda ronda: cifras fiables, volver atrás y pantallas que no confunden | operador | Luis dice sí a medir (4-5 h de tarjeta gráfica) e instalar el lector nuevo en su PC. | 0 |
+| LH-099 · Rediseño de todas las pantallas para dueños con poco tiempo | operador | Luis dice sí a publicar. | 0 |

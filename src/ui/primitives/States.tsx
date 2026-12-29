@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
 
-export interface EmptyStateProps { title: string; body: string; action?: ReactNode }
-export interface LoadingStateProps { label: string; rows?: number; /** One of several parts of a page that has already said it is loading. */ quiet?: boolean } // default 3 skeleton rows
-export interface ErrorStateProps { title: string; body: string; retry?: { label: string; onClick: () => void }; /** A way out when trying again does not help: a plain link, so the page is loaded afresh. */ exit?: { label: string; href: string }; /** Route-level errors replace the page, so they carry its h1. */ headingLevel?: 1 | 2 }
+import { ICONS } from "./Notice";
 
-export function EmptyState({ title, body, action }: EmptyStateProps) {
+export interface EmptyStateProps { title: string; body?: string; action?: ReactNode; /** Empty because everything is finished. */ tone?: "done" }
+export interface LoadingStateProps { label: string; rows?: number; /** One of several parts of a page that has already said it is loading. */ quiet?: boolean } // default 3 skeleton rows
+export interface ErrorStateProps { title: string; body?: string; retry?: { label: string; onClick: () => void }; /** A way out when trying again does not help: a plain link, so the page is loaded afresh. */ exit?: { label: string; href: string }; /** Route-level errors replace the page, so they carry its h1. */ headingLevel?: 1 | 2 }
+
+function StateIcon({ name }: { name: "success" | "error" }) {
+  return <svg className="lh-state-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={ICONS[name]} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+export function EmptyState({ title, body, action, tone }: EmptyStateProps) {
   return (
     <div className="lh-empty">
-      <h2 className="lh-empty-title">{title}</h2>
-      <p className="lh-empty-body">{body}</p>
+      <h2 className={tone === "done" ? "lh-empty-title lh-state-title" : "lh-empty-title"}>{tone === "done" ? <StateIcon name="success" /> : null}{title}</h2>
+      {body ? <p className="lh-empty-body">{body}</p> : null}
       {action ? <div className="lh-empty-action">{action}</div> : null}
     </div>
   );
@@ -28,8 +34,8 @@ export function ErrorState({ title, body, retry, exit, headingLevel = 2 }: Error
   const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
     <div className="lh-error" role="alert">
-      <Heading className={`lh-error-title${headingLevel === 1 ? " lh-error-heading-1" : ""}`}>{title}</Heading>
-      <p className="lh-error-body">{body}</p>
+      <Heading className={`lh-error-title lh-state-title${headingLevel === 1 ? " lh-error-heading-1" : ""}`}><StateIcon name="error" />{title}</Heading>
+      {body ? <p className="lh-error-body">{body}</p> : null}
       {retry || exit ? (
         <div className="lh-actions">
           {retry ? <button type="button" className="lh-button lh-button-primary" onClick={retry.onClick}>{retry.label}</button> : null}

@@ -87,8 +87,8 @@ function targets(locale: "en" | "es" = "en"): Target[] {
     { name: "takings", url: tabUrl(ids.A, "takings", locale), ready: (page) => expect(page.locator("summary", { hasText: es ? "Anotar cobros" : "Record takings" })).toBeVisible(firstCompile) },
     { name: "payouts", url: tabUrl(ids.A, "payouts", locale), ready: (page) => expect(page.locator("summary", { hasText: es ? "Anotar un pago" : "Record a payout" })).toBeVisible(firstCompile) },
     { name: "written off", url: tabUrl(ids.A, "writtenOff", locale), ready: (page) => expect(page.getByRole("heading", { name: es ? "Nada dado de baja" : "Nothing written off" })).toBeVisible(firstCompile) },
-    { name: "invoice detail", url: `/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: es ? "Qué puedes hacer" : "What you can do" })).toBeVisible(firstCompile) },
-    { name: "empty business", url: `/business/${ids.empty}/sales?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: es ? "Todavía no hay facturas" : "No invoices yet" })).toBeVisible(firstCompile) },
+    { name: "invoice detail", url: `/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: es ? "¿Algo va mal con esta factura?" : "Something wrong with this invoice?" })).toBeVisible(firstCompile) },
+    { name: "empty business", url: `/business/${ids.empty}/sales?locale=${locale}`, ready: (page) => expect(page.locator("#new-invoice[open] summary", { hasText: es ? "Nueva factura" : "New invoice" })).toBeVisible(firstCompile) },
   ];
 }
 
@@ -132,14 +132,15 @@ for (const width of [390, 1280] as const) {
 
     await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
     const takings = await openRecordForm(page, "Record takings");
-    await (await stepTo(takings, takings.getByLabel("Paid by").first())).selectOption("cash");
-    await takings.getByLabel("Amount taken, GST included").first().fill("20");
-    await (await stepTo(takings, takings.getByLabel("Type").first())).selectOption("service_charge");
+    await takings.getByRole("button", { name: "Add tips, a deposit or another way of paying" }).click();
+    await takings.getByLabel("Paid by").selectOption("cash");
+    await takings.getByLabel("Amount taken, GST included").fill("20");
+    await takings.getByLabel("Type").selectOption("service_charge");
     await expect(page.getByText("Is the service charge compulsory?")).toBeVisible();
     await gate(page, width);
     await takings.getByText("Yes", { exact: true }).click();
     await takings.getByLabel(/^How /).first().fill("Shared equally");
-    await expect(await stepTo(takings, takings.getByLabel("Cash account"))).toBeVisible();
+    await expect(takings.getByLabel("Cash account")).toBeVisible();
     await gate(page, width);
 
     await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });
@@ -168,7 +169,7 @@ test("gates in Spanish at 390: no overflow, html lang es and the Spanish heading
   await page.goto(tabUrl(ids.A, null, "es"), { timeout: NAV_TIMEOUT });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ventas");
   await expect(page.getByRole("tab", { name: "Cobros en caja" })).toBeVisible();
-  await expect(page.getByText("Vencida").first()).toBeVisible();
+  await expect(page.getByText(/^Venció el /).first()).toBeVisible();
   await context.close();
 });
 
@@ -184,7 +185,7 @@ test("tabs: four tabs, keyboard, the tab in the URL with the locale, and Back fr
   expect(written.ok).toBe(true);
   await page.reload();
 
-  for (const name of ["Invoices", "Takings", "Payouts", "Written off"]) await expect(page.getByRole("tab", { name })).toBeVisible(firstCompile);
+  for (const name of ["Invoices", "Takings", "Card payouts", "Written off"]) await expect(page.getByRole("tab", { name })).toBeVisible(firstCompile);
   await expect(page.getByRole("tab", { name: "Invoices" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Invoices" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -192,7 +193,7 @@ test("tabs: four tabs, keyboard, the tab in the URL with the locale, and Back fr
   await expect(page).toHaveURL(/tab=takings/);
 
   await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });
-  await expect(page.getByRole("tab", { name: "Payouts" })).toHaveAttribute("aria-selected", "true", firstCompile);
+  await expect(page.getByRole("tab", { name: "Card payouts" })).toHaveAttribute("aria-selected", "true", firstCompile);
   await expect(page.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "tab-payouts");
 
   await page.getByRole("tab", { name: "Written off" }).click();
@@ -205,9 +206,9 @@ test("tabs: four tabs, keyboard, the tab in the URL with the locale, and Back fr
   await page.goBack();
   await expect(page.getByRole("tab", { name: "Written off" })).toHaveAttribute("aria-selected", "true", firstCompile);
 
-  // Invoices is the default: choosing it takes the parameter away again.
+  // Which one opens by itself depends on the business, so the one chosen is always in the address.
   await page.getByRole("tab", { name: "Invoices" }).click();
-  await expect(page).not.toHaveURL(/tab=/);
+  await expect(page).toHaveURL(/tab=invoices/);
   await expect(page).toHaveURL(/locale=en/);
   await context.close();
 });
@@ -217,7 +218,7 @@ test("list: the seeded invoice shows its facts inside the viewport at 390, View 
   await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
   const row = page.getByRole("row").filter({ hasText: "INV-0003" });
   await expect(row).toBeVisible(firstCompile);
-  for (const fact of ["Parish of St Helier", "28 Nov 2026", "None", "£", "Unpaid"]) await expect(row).toContainText(fact);
+  for (const fact of ["Parish of St Helier", "No due date", "£"]) await expect(row).toContainText(fact);
   for (const locator of [row, row.getByRole("link", { name: /^View INV-0003/ }), row.getByRole("link", { name: /^PDF INV-0003/ })]) {
     const box = (await locator.boundingBox())!;
     expect(box.x, "left edge").toBeGreaterThanOrEqual(0);
@@ -226,12 +227,17 @@ test("list: the seeded invoice shows its facts inside the viewport at 390, View 
   const pdf = row.getByRole("link", { name: /^PDF INV-0003/ });
   await expect(pdf).toHaveAttribute("target", "_blank");
   expect(await pdf.getAttribute("href")).toMatch(/\/pdf$/);
-  await expect(page.getByText("Overdue")).toHaveCount(1);
-  await expect(page.getByRole("row").filter({ hasText: "INV-0001" })).toContainText("Overdue");
+  await expect(page.getByText(/^Overdue since /)).toHaveCount(1);
+  const late = page.getByRole("row").filter({ hasText: "INV-0001" });
+  await expect(late).toContainText("Overdue since ");
+  // What is overdue goes first.
+  await expect(page.getByRole("row").filter({ hasText: /INV-\d{4}/ }).first()).toContainText("INV-0001");
 
-  const listed = JSON.parse((await browserApiRequest(page, `/api/businesses/${ids.A}/sales/invoices`)).body) as Array<{ outstandingPence: number }>;
+  const listed = JSON.parse((await browserApiRequest(page, `/api/businesses/${ids.A}/sales/invoices`)).body) as Array<{ serialNumber: number; outstandingPence: number }>;
   const owed = listed.reduce((sum, invoice) => sum + invoice.outstandingPence, 0);
   await expect(page.getByText(`Still owed to you: ${formatMoney(owed)}`)).toBeVisible();
+  const overdue = listed.find((invoice) => invoice.serialNumber === 1)!.outstandingPence;
+  await expect(page.getByText(`${formatMoney(overdue)} overdue`)).toBeVisible();
   await context.close();
 });
 
@@ -254,8 +260,9 @@ test("create invoice: one key per invoice, the same key on a retry after a failu
   await page.getByRole("button", { name: "Create invoice" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Something went wrong and nothing was saved." })).toBeVisible();
   await page.getByRole("button", { name: "Create invoice" }).click();
-  await expectToast(page, /Invoice INV-\d{4} created for Acme Bakery Ltd/);
-  await expect(page.getByRole("row").filter({ hasText: "Acme Bakery Ltd" })).toBeVisible();
+  // It opens on its own page, ready to be sent.
+  await expect(page.getByText(/^Invoice INV-\d{4} is ready\. .* Acme Bakery Ltd\.$/)).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 2, name: "£126.53 still owed" })).toBeVisible();
 
   const creates = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/invoices"));
   expect(creates).toHaveLength(2);
@@ -263,13 +270,16 @@ test("create invoice: one key per invoice, the same key on a retry after a failu
   expect(creates[1].body.clientKey, "a retry sends the same key").toBe(creates[0].body.clientKey);
   expect(creates[1].body).toMatchObject({ customerName: "Acme Bakery Ltd", issueDate: today(), lines: [{ description: "Sourdough, one week", netPence: 12050 }] });
 
-  // The form stays open after a success, ready for the next invoice.
+  // Back on the list, it is there and the form is empty for the next one.
+  await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
+  await expect(page.getByRole("row").filter({ hasText: "Acme Bakery Ltd" })).toContainText("£126.53", firstCompile);
+  await page.locator("summary", { hasText: "New invoice" }).click();
   await expect(page.getByLabel("Customer name")).toHaveValue("");
   await page.getByLabel("Customer name").fill("Second Customer Ltd");
   await page.getByLabel("Description").first().fill("Rolls");
   await page.getByLabel("Amount before GST").first().fill("10");
   await page.getByRole("button", { name: "Create invoice" }).click();
-  await expectToast(page, /created for Second Customer Ltd/);
+  await expect(page.getByText(/^Invoice INV-\d{4} is ready\. .* Second Customer Ltd\.$/)).toBeVisible(firstCompile);
   const third = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/invoices"));
   expect(third).toHaveLength(3);
   expect(third[2].body.clientKey, "a second invoice sends a different key").not.toBe(creates[0].body.clientKey);
@@ -277,25 +287,29 @@ test("create invoice: one key per invoice, the same key on a retry after a failu
   await context.close();
 });
 
-test("takings: key renewed after success, Escape sends nothing, confirming cancels, a refused cancel shows an error above the table", async ({ browserWithDiagnostics: browser }) => {
+test("takings: key renewed after success, Escape sends nothing, confirming cancels, the day stays with what is left", async ({ browserWithDiagnostics: browser }) => {
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
   await openRecordForm(page, "Record takings");
-  const amount = page.getByLabel("Amount taken, GST included");
+  const amount = page.getByLabel("Card, GST included");
   await amount.fill("50");
-  await page.getByRole("button", { name: "Record takings", exact: true }).click();
+  await page.getByRole("button", { name: "Record £50.00", exact: true }).click();
   await expectToast(page, /^Takings of .* recorded: £50\.00\.$/);
   await amount.fill("61.25");
-  await page.getByRole("button", { name: "Record takings", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "£61.25" })).toBeVisible(firstCompile);
+  await page.getByRole("button", { name: "Record £61.25", exact: true }).click();
+  // One line for the day, with both inside.
+  const dayRow = page.getByRole("listitem").filter({ hasText: "£111.25" });
+  await expect(dayRow).toBeVisible(firstCompile);
+  await dayRow.getByRole("button").first().click();
+  await expect(dayRow.getByRole("listitem").filter({ hasText: "£61.25" })).toBeVisible();
   const saves = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/takings"));
   expect(saves).toHaveLength(2);
   expect(saves[0].body.clientKey).toMatch(UUID);
   expect(saves[0].body.rows).toEqual([{ method: "card", kind: "sales", grossPence: 5000 }]);
   expect(saves[1].body.clientKey, "renewed after a success").not.toBe(saves[0].body.clientKey);
 
-  const row = page.getByRole("row").filter({ hasText: "£50.00" });
+  const row = page.getByRole("listitem").getByRole("listitem").filter({ hasText: "£50.00" });
   await row.getByRole("button", { name: /^Cancel takings/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toContainText("£50.00");
@@ -310,6 +324,7 @@ test("takings: key renewed after success, Escape sends nothing, confirming cance
   expect(voids).toHaveLength(1);
   expect(voids[0]).toMatchObject({ method: "POST", body: {} });
   await expect(row).toContainText("Cancelled");
+  await expect(page.getByRole("listitem").filter({ has: page.getByRole("list") }).filter({ hasText: "£50.00" })).toContainText("Card £61.25");
   await context.close();
 });
 
@@ -319,7 +334,7 @@ test("payouts: the exact request body, a live preview, an inline import result a
   await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });
   const record = await openRecordForm(page, "Record a payout");
   await record.getByLabel("Card provider").fill("Square");
-  await record.getByLabel("Card takings covered").fill("100");
+  await record.getByLabel("Card sales before fees").fill("100");
   await record.getByLabel("Fees taken").fill("2.50");
   await expect(page.getByText("You should receive: £97.50")).toBeVisible();
   await record.getByLabel("Refunds").fill("10");
@@ -333,7 +348,7 @@ test("payouts: the exact request body, a live preview, an inline import result a
 
   await record.getByLabel("Card provider").fill("Square");
   await record.getByLabel("Reference (optional)").fill("REF-9");
-  await record.getByLabel("Card takings covered").fill("20");
+  await record.getByLabel("Card sales before fees").fill("20");
   await record.getByRole("button", { name: "Record payout" }).click();
   await expectToast(page, "Square payout recorded. You should receive £20.00.");
   const withReference = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/settlements"));
@@ -350,7 +365,8 @@ test("payouts: the exact request body, a live preview, an inline import result a
   expect(imports).toHaveLength(1);
   expect(Object.keys(imports[0].body).sort()).toEqual(["csv", "provider"]);
 
-  const row = page.getByRole("row").filter({ hasText: "REF-9" });
+  await page.getByRole("listitem").filter({ hasText: "£20.00" }).getByRole("button").first().click();
+  const row = page.getByRole("listitem").filter({ hasText: "REF-9" });
   await row.getByRole("button", { name: /^Cancel payout/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toContainText("Square");
@@ -383,12 +399,12 @@ test("a failed list shows an alert with Try again, and the record forms stay ava
   await page.getByRole("tab", { name: "Takings" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "We could not load your sales." })).toBeVisible(firstCompile);
   await expect(page.locator("summary", { hasText: "Record takings" })).toBeVisible();
-  await expect(page.getByLabel("Amount taken, GST included")).toBeVisible();
+  await expect(page.getByLabel("Card, GST included")).toBeVisible();
 
   await page.unroute("**/api/businesses/*/sales/takings", refuse);
   await page.unroute("**/api/businesses/*/sales/invoices", refuse);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "£542.00" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("listitem").filter({ hasText: "£542.00" })).toBeVisible(firstCompile);
   await page.getByRole("tab", { name: "Invoices" }).click();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("row").filter({ hasText: "INV-0001" })).toBeVisible(firstCompile);
@@ -403,8 +419,10 @@ test("invoice detail: three closed disclosures that close each other, a write-of
   const disclosures = page.locator('details[name="invoice-action"]');
   await expect(disclosures).toHaveCount(3);
   await expect(page.locator('details[name="invoice-action"][open]')).toHaveCount(0);
-  await expect(page.getByText("An invoice becomes paid when you match the money to it in Bank › Accounts and statements.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Accounts and statements" })).toHaveAttribute("href", /\/bank\?locale=en$/);
+  // How it becomes paid is told where it is asked, already open because it is overdue.
+  await expect(page.getByText("import the statement, and when the payment shows in To review, choose this invoice.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import statement" })).toHaveAttribute("href", /\/movements\/import\?locale=en$/);
+  await expect(page.getByRole("link", { name: "See the bank lines" })).toHaveAttribute("href", /\/movements\/review\?locale=en$/);
   await expect(page.getByRole("link", { name: /^Open the PDF/ })).toHaveAttribute("target", "_blank");
 
   await page.locator("summary", { hasText: "I sent this by mistake" }).click();
@@ -422,8 +440,16 @@ test("invoice detail: three closed disclosures that close each other, a write-of
 
   await page.locator("summary", { hasText: "The customer is owed a refund or a discount" }).click();
   await expect(page.locator('details[name="invoice-action"][open]')).toHaveCount(1);
+  // It starts on a part, and with no amount it asks for one: only «All of it» takes off the whole invoice.
+  await expect(page.getByRole("radio", { name: "Part of it" })).toBeChecked();
   await page.getByRole("button", { name: "Issue credit note" }).click();
-  // With no amount it takes off the whole invoice, so it says how much first.
+  await expect(page.getByLabel(/^Amount to take off/)).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog).toBeHidden();
+  expect(writes, "with no amount nothing is sent").toEqual([]);
+  await page.getByText(/^All of it \(£/).click();
+  await expect(page.getByRole("radio", { name: /^All of it \(£/ })).toBeChecked();
+  await page.getByRole("button", { name: "Issue credit note" }).click();
+  // It says how much first.
   await page.getByRole("dialog").getByRole("button", { name: "Issue credit note" }).click();
   // Credit notes take the business's next number, after the invoices issued so far.
   await expectToast(page, /Credit note CN-\d{4} issued for £/);
@@ -440,7 +466,9 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
   const invitee = await open(browser, 1280, "invitee");
   await invitee.page.goto(`${ids.invitePath}${ids.invitePath.includes("?") ? "&" : "?"}locale=en`, { timeout: NAV_TIMEOUT });
   await invitee.page.getByRole("button", { name: "Accept" }).click();
-  await expect(invitee.page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible(firstCompile);
+  // Accepting opens the business.
+  await expect(invitee.page).toHaveURL(new RegExp(`/business/${ids.A}\\?`), firstCompile);
+  await expect(invitee.page.locator("#main h1")).toBeAttached(firstCompile);
   const accepted = JSON.stringify(await invitee.context.storageState());
   await invitee.context.close();
 
@@ -462,17 +490,17 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
   await expect(page.getByRole("button", { name: "Create invoice" })).toHaveCount(0);
   await expect(page.locator("summary", { hasText: "New invoice" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Takings" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "£542.00" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("listitem").filter({ hasText: "£542.00" })).toBeVisible(firstCompile);
   await expect(page.locator("summary", { hasText: "Record takings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Cancel takings/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Payouts" }).click();
+  await page.getByRole("tab", { name: "Card payouts" }).click();
   await expect(page.getByRole("heading", { name: "Card payouts" })).toBeVisible();
   await expect(page.locator("summary", { hasText: "Record a payout" })).toHaveCount(0);
 
   await page.goto(`/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=en`, { timeout: NAV_TIMEOUT });
   await expect(page.getByRole("heading", { level: 1 })).toContainText("INV-0001", firstCompile);
   await expect(page.getByText("You can look at this, but not change it.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "What you can do" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Something wrong with this invoice?" })).toHaveCount(0);
   expect(writes, "a viewer's page sends only GET requests").toEqual([]);
   await viewer.close();
 });

@@ -28,7 +28,10 @@ describe("filings registration", () => {
     const items = await createFilingInboxSource(() => h.deps).list(h.businessId, h.ownerId);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "filing_draft", urgency: 2 });
-    expect(items[0].title).toContain("2026-Q4");
+    // The period in words, in both languages, never its key.
+    expect(items[0].title).toBe("Check and approve: GST return, Oct to Dec 2026");
+    expect(items[0].es.title).toMatch(/oct.*dic.*2026/);
+    expect(items[0].title + items[0].es.title).not.toContain("2026-Q4");
   });
 
   it("loads through the registry first and reads its inbox from the runtime context", async () => {

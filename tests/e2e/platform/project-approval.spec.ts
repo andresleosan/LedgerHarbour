@@ -6,8 +6,9 @@ import { signIn } from "../helpers/session";
 
 async function createProjectFromTenantView(page: import("@playwright/test").Page, businessId: string, name: string) {
   await page.goto(`/business/${businessId}/projects`);
+  await page.getByRole("button", { name: "Ask for a project" }).click();
   await page.getByLabel("Project name").fill(name);
-  await page.getByRole("button", { name: "Submit request" }).click();
+  await page.getByRole("button", { name: "Ask for it" }).click();
   const projectCard = page.locator("li.project-row").filter({ hasText: name });
   await expect(projectCard.getByRole("heading", { name, exact: true })).toBeVisible();
   await expect(projectCard.locator(".project-status")).toHaveText("Pending approval");

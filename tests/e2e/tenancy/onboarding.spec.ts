@@ -82,20 +82,18 @@ test("submits a business request from onboarding and shows its identity", async 
   await signIn(page, "owner-onboarding@example.com");
   await page.goto("/onboarding");
   await expect(page.getByRole("heading", { name: "Set up your business" })).toBeVisible();
-  await page.getByRole("link", { name: "Create a new business" }).click();
+  await page.getByRole("link", { name: "Add my business" }).click();
   await page.getByLabel("Business name").fill("E2E Harbour Books");
-  await page.getByRole("button", { name: "Submit request" }).click();
-  await expect(page.getByRole("status")).toContainText("E2E Harbour Books");
-  await expect(page.getByRole("status")).toContainText("Request sent");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  // The start page now waits with them, and the continuation page still lands there.
+  const waiting = page.getByRole("heading", { level: 1, name: "We are checking E2E Harbour Books" });
+  await expect(waiting).toBeVisible();
   await expect(page.getByLabel("Business name")).toHaveCount(0);
-  await page.getByRole("link", { name: "Back to start" }).click();
   await expect(page).toHaveURL(/\/onboarding(?:\?|$)/);
-  // The request now shows as waiting, and the continuation page still lands here.
-  await expect(page.getByRole("heading", { name: "Your requests" })).toBeVisible();
-  await expect(page.getByText("E2E Harbour Books")).toBeVisible();
-  await expect(page.getByText("Waiting", { exact: true })).toBeVisible();
+  await expect(page.getByText("your business opens once it is approved")).toBeVisible();
   await page.goto("/auth/continue");
   await expect(page).toHaveURL(/\/onboarding(?:\?|$)/);
+  await expect(waiting).toBeVisible();
 });
 
 test("searches, requests access, approves, rejects, and reapplies", async ({ browserWithDiagnostics: browser }) => {
@@ -106,9 +104,9 @@ test("searches, requests access, approves, rejects, and reapplies", async ({ bro
   await owner.getByLabel("Business name").fill("E2E Request Harbour");
   const [created] = await Promise.all([
     owner.waitForResponse((response) => new URL(response.url()).pathname === "/api/businesses" && response.request().method() === "POST", { timeout: 90_000 }),
-    owner.getByRole("button", { name: "Submit request" }).click(),
+    owner.getByRole("button", { name: "Send", exact: true }).click(),
   ]);
-  await expect(owner.getByRole("status")).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: "We are checking E2E Request Harbour" })).toBeVisible();
   const businessId = ((await created.json()) as { id?: string }).id;
   expect(businessId).toBeTruthy();
   await withPlatformAdmin(browser, async (admin) => {
@@ -124,26 +122,26 @@ test("searches, requests access, approves, rejects, and reapplies", async ({ bro
   await signIn(member, "member-workflow@example.com");
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("request harbour");
-  await member.getByRole("button", { name: "Search businesses" }).click();
-  await member.getByRole("button", { name: "Request to join" }).click();
+  await member.getByRole("button", { name: "Search", exact: true }).click();
+  await member.getByRole("button", { name: "Ask to join" }).click();
   await expect(member.getByRole("status")).toContainText("Request submitted");
-  await expect(member.getByRole("button", { name: "Request to join" })).toHaveCount(0);
+  await expect(member.getByRole("button", { name: "Ask to join" })).toHaveCount(0);
 
   await owner.goto(`/business/${businessId}/members`);
   await expect(owner.getByText("member-workflow@example.com")).toBeVisible();
   await owner.getByRole("button", { name: "Reject request" }).click();
-  await owner.getByRole("dialog").getByRole("button", { name: "Reject", exact: true }).click();
   await expect(owner.locator(".lh-toast-region .lh-toast").filter({ hasText: "Request from member-workflow@example.com rejected." })).toBeVisible();
 
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("request harbour");
-  await member.getByRole("button", { name: "Search businesses" }).click();
+  await member.getByRole("button", { name: "Search", exact: true }).click();
   await expect(member.getByText("Request rejected.")).toBeVisible();
   await member.getByRole("button", { name: "Ask again" }).click();
   await expect(member.getByRole("status")).toContainText("Request submitted");
 
   await owner.goto(`/business/${businessId}/members`);
   await owner.getByRole("button", { name: "Approve request" }).click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Let them in", exact: true }).click();
   await expect(owner.locator(".lh-toast-region .lh-toast").filter({ hasText: "can now open the business as a bookkeeper" })).toBeVisible();
 
   const memberAccess = await browserApiRequest(member, `/api/businesses/${businessId}/join-requests`);
@@ -173,7 +171,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
   // With its language: the remembered one is added by a redirect, which Next.js sends to "localhost" when the address is 127.0.0.1.
   await page.goto("/onboarding/join-business?locale=es");
   await page.getByRole("link", { name: "Español" }).click();
-  await page.getByRole("button", { name: "Buscar negocios" }).click();
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await expect(page.getByText("Introduce un nombre de negocio para buscar.")).toBeVisible();
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
@@ -199,13 +197,12 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
    await expectLightModeContrast(page);
    await page.getByLabel("Nombre del negocio").fill("Mobile Harbour Books");
    await page.keyboard.press("Tab");
-   await expectVisibleFocusRing(page.getByRole("button", { name: "Enviar solicitud" }));
+   await expectVisibleFocusRing(page.getByRole("button", { name: "Enviar", exact: true }));
    const [created] = await Promise.all([
      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/businesses" && response.request().method() === "POST", { timeout: 90_000 }),
      page.keyboard.press("Enter"),
    ]);
-   const createdStatus = page.getByRole("status");
-   await expect(createdStatus).toContainText("Mobile Harbour Books");
+   await expect(page.getByRole("heading", { level: 1, name: "Estamos revisando Mobile Harbour Books" })).toBeVisible();
    const businessId = ((await created.json()) as { id?: string }).id;
    expect(businessId).toBeTruthy();
      await withPlatformAdmin(browser, async (admin) => {
@@ -220,18 +217,18 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
    await page.getByRole("link", { name: "Español" }).click();
    await stubFetchFailure(page, "/join-requests?mine=true");
   await page.getByLabel("Buscar por nombre del negocio").fill("mobile harbour");
-  await page.getByRole("button", { name: "Buscar negocios" }).click();
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await expect(page.locator(".result-state").filter({ hasText: "Estado de solicitud no disponible." })).toBeVisible();
   // A state that cannot be asked again has no button at all; the line says why.
-  await expect(page.getByRole("button", { name: "Solicitar unirse" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pedir acceso" })).toHaveCount(0);
 
   const memberContext = await browser.newContext();
   const member = await memberContext.newPage();
   await signIn(member, "mobile-member@example.com");
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("mobile harbour");
-  await member.getByRole("button", { name: "Search businesses" }).click();
-  await member.getByRole("button", { name: "Request to join" }).click();
+  await member.getByRole("button", { name: "Search", exact: true }).click();
+  await member.getByRole("button", { name: "Ask to join" }).click();
   await expect(member.getByRole("status")).toContainText("Request submitted");
   await memberContext.close();
 
@@ -251,6 +248,9 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
   await page.emulateMedia({ reducedMotion: "reduce" });
   const reducedDuration = await approve.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration));
   expect(reducedDuration).toBeLessThan(0.1);
+  // Letting someone in asks first; the answer has the focus, so the keyboard alone is enough.
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Dejar entrar", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "ya puede abrir el negocio como administrativo" })).toBeVisible();
   await expect(page.locator("html")).toHaveJSProperty(

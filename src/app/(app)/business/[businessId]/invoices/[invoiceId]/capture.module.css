@@ -1,7 +1,7 @@
 /* LH-082: layout of the phone review (cards, steps, check answers). Tokens only. */
 .flow { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
-/* With the gap of the column, the same room under the title as on every page. */
-.flow > :global(.lh-page-header) { margin-bottom: var(--lh-space-2); }
+/* The gap of the column is the room under the title. */
+:is(.flow, .reviewHead) > :global(.lh-page-header) { margin-bottom: 0; }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .line { margin: 0; }
 
@@ -18,12 +18,17 @@
 .compare { color: var(--lh-warning-ink); font-weight: 600; }
 .paperSummary::after { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }
 .paper[open] > .paperSummary::after { transform: rotate(-135deg); }
+/* On a phone: a strip of the photo, and the whole of it over the page. */
+.paperStrip { display: grid; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-weight: 600; text-align: start; }
+.paperStrip > img { display: block; width: 100%; height: 7.5rem; object-fit: cover; object-position: top; background: var(--lh-surface-sunken); }
+.paperStrip > span { display: flex; align-items: center; min-height: var(--lh-target); padding: 0 var(--lh-space-4); }
+/* The sheet already takes 85dvh: the picture gets what its head and its buttons leave. */
+.paperSheet > [role="group"] > :first-child { height: calc(85dvh - 11rem); }
 .paperBody { padding: 0 var(--lh-space-4) var(--lh-space-4); }
 
 /* Blocks (what you bought, how it was paid) */
 .blockTitle { margin: 0; font-size: var(--lh-text-lg); }
 .blockTitle:focus { outline: none; }
-.blockTitle:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
 .sub { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) 0 0; border-top: 1px solid var(--lh-border); }
 .otherCases { border-top: 1px solid var(--lh-border); }
 .otherCases > summary { display: flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand); cursor: pointer; font-weight: 600; }
@@ -43,8 +48,8 @@
 .doneIcon { width: 3rem; height: 3rem; color: var(--lh-brand-strong); }
 .doneTitle { margin: 0; font-size: var(--lh-text-2xl); }
 .doneTitle:focus { outline: none; }
-.doneTitle:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 4px; }
 .doneActions { display: grid; gap: var(--lh-space-2); width: 100%; }
+.doneLinks { display: flex; flex-wrap: wrap; gap: 0 var(--lh-space-2); }
 @media (min-width: 640px) { .doneActions { display: flex; flex-wrap: wrap; width: auto; } }
 
 @media (min-width: 900px) {
@@ -79,7 +84,7 @@
 .why > summary { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); cursor: pointer; font-size: var(--lh-text-sm); font-weight: 600; text-decoration: underline; }
 .why > p + p { margin-top: var(--lh-space-2); }
 .paperOpen { padding: var(--lh-space-3); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
-.pdf { display: block; width: 100%; height: calc(100dvh - 14rem); min-height: 24rem; border: 0; border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
+.pdf { display: block; width: 100%; height: calc(100dvh - 12rem); min-height: 24rem; border: 0; border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
 .toChoose { margin-left: var(--lh-space-2); color: var(--lh-warning-ink); font-size: var(--lh-text-sm); }
 .reviewBody { display: grid; gap: var(--lh-space-3); align-content: start; min-width: 0; }
 .reviewPaper { min-width: 0; }
@@ -88,7 +93,7 @@
 .decideRepeated { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 18em) { .decide, .decideRepeated { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 900px) {
-  .review { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); column-gap: var(--lh-space-6); align-items: start; }
+  .flow.review { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); column-gap: var(--lh-space-6); align-items: start; }
   .reviewHead { grid-column: 1 / -1; }
   .reviewPaper { position: sticky; top: var(--lh-space-4); }
   /* Beside the paper everything fits: the buttons follow the details instead of floating over them. */

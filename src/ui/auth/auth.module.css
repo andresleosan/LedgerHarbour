@@ -19,6 +19,7 @@
 
 .forgot {
   justify-self: start;
+  margin-left: calc(var(--lh-space-1) * -1);
   margin-top: calc(var(--lh-space-2) * -1);
 }
 
@@ -50,16 +51,12 @@
   margin: 0;
 }
 
-.footer a {
+.footer p a {
   display: inline-flex;
   align-items: center;
   min-height: var(--lh-target);
   color: var(--lh-brand-strong);
   font-weight: 600;
-}
-
-.note {
-  font-size: var(--lh-text-sm);
 }
 
 .errorActions {

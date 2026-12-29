@@ -12,15 +12,15 @@ import type { Apportionment, CoverageSuggestion } from "@/modules/yearend/prepay
 import type { StockPosition } from "@/modules/yearend/stock";
 import type { TaxBridge } from "@/modules/yearend/tax-bridge";
 import type { YearEndUnpaid } from "@/modules/yearend/unpaid";
-import { humanizeServerText } from "@/modules/experience/ui/server-text";
+import { localeHref } from "@/modules/experience/ui/format";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
 import {
   AmountInput, Badge, Button, ButtonLink, Chips, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
-  FormStep, FormSteps, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useFormSteps, useSendKey, useToast, withFields,
+  FormStep, FormSteps, Row, Rows, Select, Textarea, TextInput, addDays, focusFirstInvalid, useConfirm, useFormSteps, useSendKey, useToast, withFields,
 } from "@/ui/primitives";
 import { labelFrom } from "@/ui/labels/human-label";
-import { RowChevron } from "@/ui/RowChevron";
 import { ReadOnlyFields } from "@/ui/shell/ReadOnlyFields";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -28,12 +28,12 @@ import { Fold, goToSection } from "../calendar/Fold";
 import { FigureLink } from "../gst/FigureLink";
 import { choiceText, paysStaff } from "../movements/review/pending-lines-shared";
 
-import { CHECK_FIX, checkFixLabel, checkName, openSteps, stepTodo } from "./checks";
+import { CHECK_FIX, checkDetail, checkFixLabel, checkName, inOrder, openSteps, stepDetail, stepTodo, taxLineLabel } from "./checks";
 import styles from "./year-end.module.css";
 
 type Overview = {
   year: { id: string; startDate: string; endDate: string };
-  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string; es: string; fix?: string }>;
+  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string; es: string; fix?: string; count?: number }>;
   unpaid: YearEndUnpaid;
   stock: StockPosition;
   taxBridge: TaxBridge;
@@ -74,17 +74,24 @@ function percentOf(text: string): number | null {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : Number.NaN;
 }
 
-function JumpLink({ id, className, children }: { id: string; className: string; children: ReactNode }) {
-  return <a className={className} href={`#${id}`} onClick={(event) => { event.preventDefault(); goToSection(id); }}>{children}</a>;
+/** The parts of the page that can also be opened inside the list of what is left. */
+const IN_THE_LIST = new Set(["unpaid", "stock", "assets"]);
+
+/** A sentence with one amount in it, which is a component. */
+function around(template: string, amount: ReactNode): ReactNode {
+  const [before, after = ""] = template.split("{amount}");
+  return <>{before}{amount}{after}</>;
 }
 
 export default function YearEndPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale } = useUrlLocale();
   const copy = messages[locale].yearend;
   const api = `/api/businesses/${businessId}`;
   const toast = useToast();
   const confirm = useConfirm();
+  const canEdit = useCanEdit();
+  const today = new Date().toISOString().slice(0, 10);
 
   const [years, setYears] = useState<FinancialYear[]>([]);
   const [yearId, setYearId] = useState("");
@@ -108,6 +115,11 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  /** The things left that are open in their place. */
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  /** The year was asked to be closed with things left and no note. */
+  const [askedToClose, setAskedToClose] = useState(false);
+  const notesRef = useRef<HTMLDetailsElement>(null);
   const latest = useRef(0);
   const figure = (key: string, pence: number, context: string) => <FigureLink businessId={businessId} figureKey={key} pence={pence} locale={locale} context={context} />;
   const clear = (key: string) => setErrors((current) => { if (!(key in current)) return current; const next = { ...current }; delete next[key]; return next; });
@@ -148,7 +160,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
 
   const resetForms = () => {
     setProblem(null); setErrors({}); setNotes({}); setReason(""); setAsset(EMPTY_ASSET); setSale(EMPTY_SALE); setCoverage({});
-    setStockText(""); setOpening(EMPTY_OPENING); setSavedOpening(null); setAnswers({});
+    setStockText(""); setOpening(EMPTY_OPENING); setSavedOpening(null); setAnswers({}); setOpenRows({}); setAskedToClose(false);
   };
 
   const errorText = (payload: unknown): string => {
@@ -195,12 +207,26 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       const list = (await response.json() as FinancialYear[]).sort((a, b) => b.startDate.localeCompare(a.startDate));
       setYears(list);
       if (!list[0]) { setData(null); setView("ready"); return; }
-      setYearId(list[0].id);
-      await loadYear(list[0].id, true);
+      // The last year that is over; without one, the year in course.
+      const day = new Date().toISOString().slice(0, 10);
+      const first = list.find((year) => year.endDate < day) ?? list.find((year) => year.startDate <= day) ?? list[0];
+      setYearId(first.id);
+      await loadYear(first.id, true);
     } catch { setView("failed"); }
   }, [api, loadYear]);
 
   useEffect(() => { void init(); }, [init]);
+
+  // An address that ends in "#stock" opens that part, wherever it is.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!data || arrived.current) return;
+    arrived.current = true;
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    if (IN_THE_LIST.has(id)) setOpenRows((current) => ({ ...current, [id]: true }));
+    requestAnimationFrame(() => requestAnimationFrame(() => goToSection(id)));
+  }, [data]);
 
   const changeYear = async (id: string) => {
     setYearId(id);
@@ -255,18 +281,18 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const problemFor = (section: string) => (problem?.section === section ? <div id={`problem-${section}`}><Notice tone="error">{problem.text}</Notice></div> : null);
 
   const pageHeader = <PageHeader title={copy.title} />;
-  if (view === "loading") return <div className={compact.page}>{pageHeader}<LoadingState label={copy.loading} /></div>;
+  if (view === "loading") return <div className="lh-page">{pageHeader}<LoadingState label={copy.loading} /></div>;
   if (view === "forbidden") {
-    return <div className={compact.page}>{pageHeader}<EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}`)}>{copy.backHome}</ButtonLink>} /></div>;
+    return <div className="lh-page">{pageHeader}<EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="secondary" href={localeHref(`/business/${businessId}`, locale)}>{copy.backHome}</ButtonLink>} /></div>;
   }
   if (view === "failed") {
-    return <div className={compact.page}>{pageHeader}<ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void init() }} /></div>;
+    return <div className="lh-page">{pageHeader}<ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void init() }} /></div>;
   }
   if (years.length === 0) {
     return (
-      <div className={compact.page}>
+      <div className="lh-page">
         {pageHeader}
-        <EmptyState title={copy.noYearTitle} body={copy.noYearBody} action={<ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.noYearLink}</ButtonLink>} />
+        <EmptyState title={copy.noYearTitle} body={copy.noYearBody} action={<ButtonLink variant="primary" href={localeHref(`/business/${businessId}/settings/accounts`, locale)}>{copy.noYearLink}</ButtonLink>} />
       </div>
     );
   }
@@ -284,7 +310,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   );
   if (!data) {
     return (
-      <div className={compact.page}>
+      <div className="lh-page">
         {pageHeader}
         {picker}
         {yearError
@@ -296,8 +322,11 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
 
   const openChecks = data.checks.filter((check) => check.status === "open");
   const settled = data.checks.filter((check) => check.status !== "open");
-  const steps = openSteps(data.checks);
-  const unexplained = openChecks.filter((check) => !notes[check.key]?.trim()).length;
+  const steps = inOrder(openSteps(data.checks));
+  const unexplained = steps.filter((step) => step.checks.some((check) => !notes[check.key]?.trim())).length;
+  const over = data.year.endDate < today;
+  const yearName = data.year.endDate.slice(0, 4);
+  const lastDay = formatDate(data.year.endDate, locale);
   const approved = data.snapshot !== null && data.snapshot.valid;
   const bridge = data.taxBridge;
   const range = formatDateRange(data.year.startDate, data.year.endDate, locale);
@@ -306,12 +335,13 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     const open = keys.some((key) => checkState(key) === "open");
     return <Badge tone={open ? "warning" : "positive"}>{open ? copy.checks.open : copy.checks.done}</Badge>;
   };
-  const section = (id: string, title: string, side: ReactNode, why: string, children: ReactNode) => (
-    <Fold id={id} title={title} side={side}>
+  const sectionBody = (why: string, children: ReactNode) => (
+    <>
       <p className={compact.muted}>{why}</p>
       <fieldset className={styles.plainFieldset} disabled={approved}>{children}</fieldset>
-    </Fold>
+    </>
   );
+  const section = (id: string, title: string, side: ReactNode, why: string, children: ReactNode) => <Fold id={id} title={title} side={side}>{sectionBody(why, children)}</Fold>;
 
   const toSort = data.apportionments.proposals.length + data.apportionments.suggestions.length;
 
@@ -323,6 +353,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       return response.ok ? null : copy.errors.customersNotConfirmed;
     },
   });
+
+  const noStock = () => { clear("stock"); void act("stock", { action: "stock", closingPence: 0 }); };
 
   const saveStock = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -339,7 +371,13 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     if (invalid(event, assetErrors())) return;
     const body = { description: asset.description, acquiredOn: asset.acquiredOn, costPence: cost, depreciationRatePercent: rate, privateUsePercent: privateUse ?? 0, isCar: asset.isCar };
     void act("asset-new", { action: "create_asset", asset: { id: assetKey.of(body), ...body } })
-      .then((result) => { if (result.ok) { assetKey.done(); setAsset(EMPTY_ASSET); } });
+      .then((result) => {
+        if (!result.ok) return;
+        assetKey.done();
+        setAsset(EMPTY_ASSET);
+        // The first one puts the list among what is left to confirm: it stays open there.
+        setOpenRows((current) => ({ ...current, assets: true }));
+      });
   };
 
   const sellAsset = (event: FormEvent<HTMLFormElement>) => {
@@ -408,8 +446,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         empty={<p>{copy.unpaid.none}</p>}
         columns={[
           { key: "who", header: copy.unpaid.who, primary: true, cell: (item) => payOf(item) ?? (item.contactName || copy.unpaid.noName) },
-          { key: "reference", header: copy.unpaid.reference, hideLabelInCard: true, cell: (item) => (payOf(item) ? "" : item.reference ?? "") },
-          { key: "date", header: copy.unpaid.date, hideLabelInCard: true, cell: (item) => formatDate(item.date, locale) },
+          { key: "reference", header: copy.unpaid.reference, hideLabelInCard: true, hideOnPhone: (item) => Boolean(payOf(item) ?? item.contactName), cell: (item) => (payOf(item) ? "" : item.reference ?? "") },
+          { key: "date", header: copy.unpaid.date, hideLabelInCard: true, nowrap: true, cell: (item) => formatDate(item.date, locale) },
           { key: "amount", header: copy.unpaid.amount, align: "end", cell: (item) => formatMoney(item.owedPence) },
         ]}
       /></div>
@@ -418,355 +456,411 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     </div>
   );
 
+  // Not the last word while something is left, a question has no answer or the year goes on.
+  const complete = approved || (steps.length === 0 && over && bridge.questions.every((question) => question.answered));
+  const loss = bridge.taxableProfitPence < 0;
+  const resultText = loss ? (complete ? copy.bridge.loss : copy.bridge.lossSoFar) : complete ? "{amount}" : copy.bridge.soFar;
+  const taxablePence = Math.abs(bridge.taxableProfitPence);
+
+  /** Closing with things left needs a note on each: the button leads to the first one without it. */
+  const askToClose = () => {
+    setApproveError(null);
+    if (unexplained === 0) { setApproveOpen(true); return; }
+    setAskedToClose(true);
+    const list = notesRef.current;
+    if (!list) return;
+    list.open = true;
+    const empty = [...list.querySelectorAll<HTMLTextAreaElement>("textarea")].find((box) => !box.value.trim());
+    empty?.scrollIntoView({ block: "center" });
+    empty?.focus({ preventScroll: true });
+  };
+
   type BridgeRow = { key: string; label: string; guidance?: string | null; figure: string; pence: number; total?: boolean };
   const bridgeRows: BridgeRow[] = [
     { key: "profit", label: copy.bridge.profit, figure: "yearend.profit", pence: bridge.accountingProfitPence },
-    ...bridge.addBacks.map((line) => ({ key: `addback:${line.label}`, label: `${copy.bridge.addBack}: ${line.label}`, guidance: line.guidanceUrl, figure: "yearend.add_back", pence: line.pence })),
+    ...bridge.addBacks.map((line) => ({ key: `addback:${line.label}`, label: taxLineLabel(line.label, locale), guidance: line.guidanceUrl, figure: "yearend.add_back", pence: line.pence })),
     { key: "allowances", label: copy.bridge.allowances, figure: "yearend.allowances", pence: -bridge.capitalAllowancesPence },
     { key: "losses", label: copy.bridge.losses, figure: "yearend.losses", pence: -bridge.lossesBroughtForwardPence },
     { key: "taxable", label: copy.bridge.taxable, figure: "yearend.taxable", pence: bridge.taxableProfitPence, total: true },
   ];
 
-  return (
-    <div className={compact.page}>
-      {pageHeader}
-
-      <div className={styles.top}>
-        {picker}
-        <div className={styles.state}>
-          <Badge tone={approved ? "positive" : data.snapshot ? "warning" : "neutral"}>{approved ? copy.status.badgeApproved : data.snapshot ? copy.status.badgeReopened : copy.status.badgeNot}</Badge>
-          {approved ? <span className={compact.muted}>{fill(copy.status.approved, { date: formatDate(data.snapshot!.approvedAt, locale) })}</span> : null}
-        </div>
-      </div>
-      {yearLoading ? <LoadingState label={copy.loading} rows={1} /> : null}
-      {!approved && data.snapshot ? <Notice tone="warning">{copy.status.invalid}</Notice> : null}
-      {approved ? <Notice tone="info">{copy.status.locked}</Notice> : null}
-
-      <ReadOnlyFields>
-      <div className={`${compact.stack} ${yearLoading ? compact.busy : ""}`} aria-busy={yearLoading}>
-        {steps.length > 0 && !approved ? (
-          <section className={`lh-card ${compact.tight}`} id="checks" aria-labelledby="checks-title">
-            <h2 className={compact.title} id="checks-title" tabIndex={-1}>{fill(steps.length === 1 ? copy.checks.pendingOne : copy.checks.pending, { count: steps.length })}</h2>
-            <ul className={compact.rows}>
-              {steps.map((step) => {
-                const fix = CHECK_FIX[step.key];
-                const fixLabel = checkFixLabel(step.key, locale);
-                const todo = stepTodo(step, locale) ?? checkName(step.checks[0].key, locale);
-                const words = <><span className={compact.main}>{todo}</span><span className="sr-only">. {fixLabel}</span><RowChevron /></>;
-                return (
-                  <li key={step.key} id={`check-${step.key}`} data-checks={step.checks.map((check) => check.key).join(" ")}>
-                    <div className={`${compact.row} ${styles.step}`}>
-                      {fix && fixLabel
-                        ? fix.anchor
-                          ? <JumpLink id={fix.href.slice(1)} className={styles.stepLink}>{words}</JumpLink>
-                          : <Link className={styles.stepLink} href={hrefFor(`/business/${businessId}${fix.href}`)}>{words}</Link>
-                        : <p className={compact.main}>{todo}</p>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-
-        {settled.length > 0 ? (
-          <div className={`lh-card ${compact.folds}`}>
-            <Fold id="checks-done" title={openChecks.length === 0 ? copy.checks.allDone : fill(settled.length === 1 ? copy.checks.fineOne : copy.checks.fine, { count: settled.length })}>
-              <ul className={compact.rows}>
-                {settled.map((check) => (
-                  <li className={compact.row} key={check.key} id={`check-${check.key}`} data-checks={check.key}>
-                    <div className={compact.main}>
-                      <p className={compact.name}>{checkName(check.key, locale)}</p>
-                      <p className={compact.muted}>{humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>
-                    </div>
-                    <Badge tone={check.status === "done" ? "positive" : "neutral"}>{check.status === "done" ? copy.checks.done : copy.checks.not_applicable}</Badge>
-                  </li>
-                ))}
-              </ul>
-            </Fold>
-          </div>
-        ) : null}
-
-        <div className={`lh-card ${compact.folds}`}>
-        {section("unpaid", copy.unpaid.title, stateBadge(["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"]), copy.unpaid.why, (
-          <>
-            {unpaidTable("owed", data.unpaid.creditors)}
-            {unpaidTable("owedToYou", data.unpaid.debtors)}
-            {problemFor("unpaid")}
-            <div className="lh-actions">
-              <Button variant="secondary" busy={busy === "confirm_unpaid"} onClick={() => void confirmUnpaid()}>{copy.unpaid.confirm}</Button>
-            </div>
-          </>
-        ))}
-
-        {section("stock", copy.stock.title, stateBadge(["stock_entered"]), copy.stock.why, (
-          <>
-            <dl className={compact.figures}>
-              <div><dt>{copy.stock.opening}</dt><dd>{formatMoney(data.stock.openingPence)}</dd></div>
-              <div><dt>{copy.stock.purchases}</dt><dd>{formatMoney(data.stock.purchasesPence)}</dd></div>
-              <div><dt>{copy.stock.closing}</dt><dd>{figure("yearend.stock_closing", data.stock.closingPence, copy.stock.closing)}</dd></div>
-              <div className={compact.strong}><dt>{copy.stock.sold}</dt><dd>{figure("yearend.cost_of_goods_sold", data.stock.costOfGoodsSoldPence, copy.stock.sold)}</dd></div>
-            </dl>
-            <form className={compact.stack} onSubmit={saveStock} noValidate>
-              <div className={styles.fields}>
-                <Field label={copy.stock.label} error={errors.stock}>
-                  {(control) => <AmountInput {...control} value={stockText} onValueChange={(value) => { setStockText(value); clear("stock"); }} />}
-                </Field>
-              </div>
-              {problemFor("stock")}
-              <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "stock"}>{copy.stock.save}</Button></div>
-            </form>
-          </>
-        ))}
-
-        {section("assets", copy.assets.title, stateBadge(["assets_reviewed"]), copy.assets.why, (
-          <>
-            <div className={compact.table}><DataTable
-              compact
-              caption={copy.assets.title}
-              captionHidden
-              rows={data.assets}
-              rowKey={(row) => row.asset.id}
-              empty={<p>{copy.assets.none}</p>}
-              columns={[
-                { key: "what", header: copy.assets.description, primary: true, cell: (row) => row.asset.description },
-                { key: "date", header: copy.assets.date, hideLabelInCard: true, cell: (row) => formatDate(row.asset.acquiredOn, locale) },
-                { key: "cost", header: copy.assets.cost, align: "end", cell: (row) => formatMoney(row.asset.costPence) },
-                { key: "book", header: copy.assets.bookValue, align: "end", cell: (row) => figure("yearend.asset_book_value", row.bookValuePence, row.asset.description) },
-              ]}
-            /></div>
-            {problemFor("assets")}
-            <div className="lh-actions">
-              <Button variant="secondary" busy={busy === "confirm_assets"} onClick={() => void act("assets", { action: "confirm_assets" })}>{copy.assets.reviewed}</Button>
-              <Button variant="quiet" busy={busy === "depreciation"} onClick={() => void act("assets", { action: "depreciation" }, { success: (json) => fill(copy.done.depreciation, { amount: formatMoney((json as { totalPence: number }).totalPence) }) })}>{copy.assets.depreciation}</Button>
-              <Button variant="quiet" busy={busy === "allowances"} onClick={() => void act("assets", { action: "allowances" })}>{copy.assets.allowances}</Button>
-            </div>
-            <details className="lh-disclosure">
-            <summary>{copy.assets.addTitle}</summary>
-            <form className={compact.stack} ref={assetForm} onSubmit={assetFlow.onSubmit(addAsset)} noValidate>
-              <FormSteps
-                flow={assetFlow}
-                end={(
-                  <>
-                    {problemFor("asset-new")}
-                    <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "create_asset"}>{copy.assets.add}</Button></div>
-                  </>
-                )}
-              >
-              <div className={styles.fields}>
-                <FormStep n={0}>
-                <Field label={copy.assets.description} error={errors["asset.description"]}>
-                  {(control) => <TextInput {...control} value={asset.description} onChange={(event) => { setAsset({ ...asset, description: event.target.value }); clear("asset.description"); }} />}
-                </Field>
-                </FormStep>
-                <FormStep n={1}>
-                <Field label={copy.assets.date} error={errors["asset.date"]}>
-                  {(control) => <TextInput {...control} type="date" value={asset.acquiredOn} onChange={(event) => { setAsset({ ...asset, acquiredOn: event.target.value }); clear("asset.date"); }} />}
-                </Field>
-                <Field label={copy.assets.cost} error={errors["asset.cost"]}>
-                  {(control) => <AmountInput {...control} value={asset.cost} onValueChange={(value) => { setAsset({ ...asset, cost: value }); clear("asset.cost"); }} />}
-                </Field>
-                </FormStep>
-                <FormStep n={2}>
-                <Field label={copy.assets.rate} optional error={errors["asset.rate"]}>
-                  {(control) => <TextInput {...control} inputMode="decimal" value={asset.rate} onChange={(event) => { setAsset({ ...asset, rate: event.target.value }); clear("asset.rate"); }} />}
-                </Field>
-                <Field label={copy.assets.private} optional error={errors["asset.private"]}>
-                  {(control) => <TextInput {...control} inputMode="decimal" value={asset.privateUse} onChange={(event) => { setAsset({ ...asset, privateUse: event.target.value }); clear("asset.private"); }} />}
-                </Field>
-                </FormStep>
-              </div>
-              <FormStep n={0}>
-                <label className="lh-choice"><input type="checkbox" checked={asset.isCar} onChange={(event) => setAsset({ ...asset, isCar: event.target.checked })} />{copy.assets.car}</label>
-              </FormStep>
-              </FormSteps>
-            </form>
-            </details>
-            {data.assets.length > 0 ? <details className="lh-disclosure">
-            <summary>{copy.assets.soldTitle}</summary>
-            <form className={compact.stack} onSubmit={sellAsset} noValidate>
-              <div className={styles.fields}>
-                <Field label={copy.assets.choose} error={errors["sale.asset"]}>
-                  {(control) => (
-                    <Select {...control} value={sale.assetId} onChange={(event) => { setSale({ ...sale, assetId: event.target.value }); clear("sale.asset"); }}>
-                      <option value="">-</option>
-                      {data.assets.map((row) => <option key={row.asset.id} value={row.asset.id}>{row.asset.description}</option>)}
-                    </Select>
-                  )}
-                </Field>
-                <Field label={copy.assets.soldDate} error={errors["sale.date"]}>
-                  {(control) => <TextInput {...control} type="date" value={sale.date} onChange={(event) => { setSale({ ...sale, date: event.target.value }); clear("sale.date"); }} />}
-                </Field>
-                <Field label={copy.assets.soldFor} error={errors["sale.proceeds"]}>
-                  {(control) => <AmountInput {...control} value={sale.proceeds} onValueChange={(value) => { setSale({ ...sale, proceeds: value }); clear("sale.proceeds"); }} />}
-                </Field>
-              </div>
-              {problemFor("asset-sold")}
-              <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "dispose_asset"}>{copy.assets.sold}</Button></div>
-            </form>
-            </details> : null}
-          </>
-        ))}
-
-        {section("prepayments", copy.prepayments.title, toSort > 0 ? <Badge tone="warning">{fill(toSort === 1 ? copy.prepayments.toSortOne : copy.prepayments.toSort, { count: toSort })}</Badge> : copy.prepayments.none, copy.prepayments.why, (
-          <>
-            {data.apportionments.proposals.length === 0 ? null : (
-              <ul className={styles.proposals}>
-                {data.apportionments.proposals.map((proposal) => (
-                  <li key={proposal.key}>
-                    <span>{fill(copy.prepayments.proposal, { description: proposal.description, amount: formatMoney(proposal.amountPence), kind: copy.prepayments[proposal.kind] })}</span>
-                    <div className="lh-row-actions"><Button variant="secondary" busy={busy === "confirm_apportionment"} onClick={() => void act("prepayments", { action: "confirm_apportionment", key: proposal.key })}>{copy.prepayments.confirm}</Button></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {data.apportionments.suggestions.map((suggestion) => {
-              const key = `${suggestion.sourceId}:${suggestion.account}`;
-              const value = coverage[key] ?? { from: suggestion.invoiceDate, months: "12" };
-              return (
-                <form key={key} className={compact.stack} onSubmit={(event) => saveCoverage(event, suggestion, key, value)} noValidate>
-                  <p>{fill(copy.prepayments.suggestion, { description: suggestion.description, amount: formatMoney(suggestion.netPence) })}</p>
-                  <div className={styles.fields}>
-                    <Field label={copy.prepayments.from} error={errors[`cov:${key}:from`]}>
-                      {(control) => <TextInput {...control} type="date" value={value.from} onChange={(event) => { setCoverage({ ...coverage, [key]: { ...value, from: event.target.value } }); clear(`cov:${key}:from`); }} />}
-                    </Field>
-                    <Field label={copy.prepayments.months} error={errors[`cov:${key}:months`]}>
-                      {(control) => <TextInput {...control} inputMode="numeric" value={value.months} onChange={(event) => { setCoverage({ ...coverage, [key]: { ...value, months: event.target.value } }); clear(`cov:${key}:months`); }} />}
-                    </Field>
-                  </div>
-                  <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "coverage"}>{copy.prepayments.save}</Button></div>
-                </form>
-              );
-            })}
-            {problemFor("prepayments")}
-          </>
-        ))}
-
-        {section("bridge", copy.bridge.title, formatMoney(bridge.taxableProfitPence), copy.bridge.why, (
-          <>
-            <dl className={compact.figures}>
-              {bridgeRows.map((row) => (
-                <div className={row.total ? compact.strong : undefined} key={row.key}>
-                  <dt>{row.label}{row.guidance ? <> <ButtonLink variant="quiet" external href={row.guidance}>{copy.bridge.guidance}</ButtonLink></> : null}</dt>
-                  <dd>{figure(row.figure, row.pence === 0 ? 0 : row.pence, row.label)}</dd>
-                </div>
-              ))}
-            </dl>
-            {bridge.questions.map((question) => {
-              const answer = answers[question.key];
-              return (
-                <div key={question.key} className={styles.question}>
-                  <Chips
-                    label={`${fill(copy.bridge.question, { label: question.label })} (${formatMoney(question.amountPence)})`}
-                    value={answer === undefined ? "" : answer ? "yes" : "no"}
-                    options={[{ value: "yes", label: copy.bridge.yes }, { value: "no", label: copy.bridge.no }]}
-                    onChange={(choice) => {
-                      void act("bridge", { action: "entertaining", allowable: choice === "yes" }).then((result) => { if (result.ok) setAnswers((current) => ({ ...current, [question.key]: choice === "yes" })); });
-                    }}
-                  />
-                  {answer === undefined ? <p className={compact.muted}>{question.answered ? copy.bridge.answered : copy.bridge.unanswered}</p> : null}
-                </div>
-              );
-            })}
-            {problemFor("bridge")}
-          </>
-        ))}
-
-        {section("opening", copy.opening.title, copy.opening.side, copy.opening.why, (
-              <form className={compact.stack} ref={openingForm} onSubmit={openingFlow.onSubmit(saveOpening)} noValidate>
-                <FormSteps
-                  flow={openingFlow}
-                  end={(
-                    <>
-                      {savedOpening ? <Notice tone="success">{savedOpening}</Notice> : null}
-                      {problemFor("opening")}
-                      <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "opening_position"}>{copy.opening.save}</Button></div>
-                    </>
-                  )}
-                >
-                <FormStep n={[firstStep, firstStep + 1]}>
-                <div className={styles.fields}>
-                  <FormStep n={firstStep}>
-                  {accounts.map((account) => (
-                    <Field key={account.id} label={fill(copy.opening.bank, { name: account.name })}>
-                      {(control) => (
-                        <AmountInput {...control} signed signLabels={{ positive: copy.opening.inCredit, negative: copy.opening.overdrawn }} value={opening.banks[account.id] ?? ""}
-                          onValueChange={(value) => setOpening({ ...opening, banks: { ...opening.banks, [account.id]: value } })} />
-                      )}
-                    </Field>
-                  ))}
-                  </FormStep>
-                  <FormStep n={firstStep + 1}>
-                  <Field label={copy.opening.stock}>
-                    {(control) => <AmountInput {...control} value={opening.stock} onValueChange={(value) => setOpening({ ...opening, stock: value })} />}
-                  </Field>
-                  </FormStep>
-                </div>
-                </FormStep>
-                <FormStep n={firstStep + 2}>
-                <div className={styles.fields}>
-                  <Field label={copy.opening.supplierRef} error={errors["opening.ref"]}>
-                    {(control) => <TextInput {...control} value={opening.ref} onChange={(event) => { setOpening({ ...opening, ref: event.target.value }); clear("opening.ref"); }} />}
-                  </Field>
-                  <Field label={copy.opening.supplierDate} error={errors["opening.date"]}>
-                    {(control) => <TextInput {...control} type="date" value={opening.date} onChange={(event) => { setOpening({ ...opening, date: event.target.value }); clear("opening.date"); }} />}
-                  </Field>
-                  <Field label={copy.opening.supplierAmount} error={errors["opening.amount"]}>
-                    {(control) => <AmountInput {...control} value={opening.amount} onValueChange={(value) => { setOpening({ ...opening, amount: value }); clear("opening.amount"); }} />}
-                  </Field>
-                </div>
-                </FormStep>
-                </FormSteps>
-              </form>
-        ))}
-        </div>
-
-        <section className={`lh-card ${compact.stack}`} id="approve" aria-labelledby="approve-title">
-          <h2 className={compact.title} id="approve-title" tabIndex={-1}>{approved ? copy.approve.reopenTitle : copy.approve.title}</h2>
-          {approved ? (
-            <form className={compact.stack} onSubmit={(event) => void reopen(event)} noValidate>
-              <p className={compact.muted}>{copy.approve.reopenWhy}</p>
-              <Field label={copy.approve.reason} error={errors.reason}>
-                {(control) => <TextInput {...control} maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); clear("reason"); }} />}
+  // Each part is drawn once: in the list of what is left while it is, or with the rest.
+  const parts = {
+    unpaid: { title: copy.unpaid.title, checks: ["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"], why: copy.unpaid.why, body: (
+      <>
+        <p className={compact.strong}>{fill(copy.unpaid.summary, { owed: formatMoney(data.unpaid.creditors.totalPence), n: data.unpaid.creditors.items.length, owing: formatMoney(data.unpaid.debtors.totalPence), m: data.unpaid.debtors.items.length })}</p>
+        {unpaidTable("owed", data.unpaid.creditors)}
+        {unpaidTable("owedToYou", data.unpaid.debtors)}
+        {problemFor("unpaid")}
+        {canEdit ? <div className="lh-actions"><Button variant="secondary" busy={busy === "confirm_unpaid"} onClick={() => void confirmUnpaid()}>{copy.unpaid.confirm}</Button></div> : null}
+        <p className={compact.muted}>{copy.unpaid.wrong} <Link href={localeHref(`/business/${businessId}/invoices`, locale)}>{copy.unpaid.purchases}</Link> {copy.unpaid.or} <Link href={localeHref(`/business/${businessId}/sales`, locale)}>{copy.unpaid.sales}</Link>.</p>
+      </>
+    ) },
+    stock: { title: copy.stock.title, checks: ["stock_entered"], why: copy.stock.why, body: (
+      <>
+        {canEdit ? (
+          <form className={compact.stack} onSubmit={saveStock} noValidate>
+            <div className="lh-measure">
+              <Field label={fill(copy.stock.question, { date: lastDay })} error={errors.stock}>
+                {(control) => <AmountInput {...control} value={stockText} onValueChange={(value) => { setStockText(value); clear("stock"); }} />}
               </Field>
-              {problemFor("approve")}
-              <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "reopen"}>{copy.approve.reopen}</Button></div>
-              <details className="lh-disclosure">
-                <summary>{copy.status.fingerprint}</summary>
-                <p className={compact.muted}>{data.snapshot!.sha256.slice(0, 12)}</p>
-              </details>
-            </form>
-          ) : (
-            <>
-              <p className={unexplained > 0 ? undefined : compact.muted} id="approve-why">{unexplained > 0 ? fill(steps.length === 1 ? copy.approve.notYetOne : copy.approve.notYet, { count: steps.length }) : copy.approve.why}</p>
-              {steps.length > 0 ? (
-                <details className="lh-disclosure" id="notes">
-                  <summary>{copy.checks.noteToggle}</summary>
-                  <div className={styles.moreBody}>
-                    <p className={compact.muted}>{copy.checks.note}</p>
-                    {steps.map((step) => (
-                      <Field key={step.key} label={stepTodo(step, locale) ?? checkName(step.checks[0].key, locale)} hint={step.checks.map((check) => humanizeServerText(locale === "es" ? check.es : check.detail, locale)).join(" ")}>
-                        {(control) => <Textarea {...control} rows={2} value={notes[step.checks[0].key] ?? ""} onChange={(event) => { const text = event.target.value; setNotes((current) => ({ ...current, ...Object.fromEntries(step.checks.map((check) => [check.key, text])) })); }} />}
+            </div>
+            {problemFor("stock")}
+            <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "stock"}>{copy.stock.save}</Button><Button variant="secondary" disabled={busy === "stock"} onClick={noStock}>{copy.stock.nothing}</Button></div>
+          </form>
+        ) : null}
+        {[data.stock.openingPence, data.stock.purchasesPence, data.stock.closingPence, data.stock.costOfGoodsSoldPence].some((pence) => pence !== 0) ? (
+          <dl className={compact.figures}>
+            <div><dt>{copy.stock.opening}</dt><dd>{formatMoney(data.stock.openingPence)}</dd></div>
+            <div><dt>{copy.stock.purchases}</dt><dd>{formatMoney(data.stock.purchasesPence)}</dd></div>
+            <div><dt>{copy.stock.closing}</dt><dd>{figure("yearend.stock_closing", data.stock.closingPence, copy.stock.closing)}</dd></div>
+            <div className={compact.strong}><dt>{copy.stock.sold}</dt><dd>{figure("yearend.cost_of_goods_sold", data.stock.costOfGoodsSoldPence, copy.stock.sold)}</dd></div>
+          </dl>
+        ) : null}
+      </>
+    ) },
+    assets: { title: copy.assets.title, checks: ["assets_reviewed"], why: copy.assets.why, body: (
+      <>
+        {data.assets.length > 0 ? (
+          <div className={compact.table}><DataTable
+            compact
+            caption={copy.assets.title}
+            captionHidden
+            rows={data.assets}
+            rowKey={(row) => row.asset.id}
+            empty={null}
+            columns={[
+              { key: "what", header: copy.assets.description, primary: true, cell: (row) => row.asset.description },
+              { key: "date", header: copy.assets.date, hideLabelInCard: true, cell: (row) => formatDate(row.asset.acquiredOn, locale) },
+              { key: "cost", header: copy.assets.cost, align: "end", cell: (row) => formatMoney(row.asset.costPence) },
+              { key: "book", header: copy.assets.bookValue, align: "end", cell: (row) => figure("yearend.asset_book_value", row.bookValuePence, row.asset.description) },
+            ]}
+          /></div>
+        ) : canEdit ? null : <p className={compact.muted}>{copy.assets.none}</p>}
+        {problemFor("assets")}
+        {canEdit && checkState("assets_reviewed") === "open" ? <div className="lh-actions"><Button variant="secondary" busy={busy === "confirm_assets"} onClick={() => void act("assets", { action: "confirm_assets" })}>{copy.assets.reviewed}</Button></div> : null}
+        {canEdit ? <>
+        <details className="lh-disclosure">
+        <summary>{copy.assets.addTitle}</summary>
+        <form className={compact.stack} ref={assetForm} onSubmit={assetFlow.onSubmit(addAsset)} noValidate>
+          <FormSteps
+            flow={assetFlow}
+            end={(
+              <>
+                {problemFor("asset-new")}
+                <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "create_asset"}>{copy.assets.add}</Button></div>
+              </>
+            )}
+          >
+          <div className={styles.fields}>
+            <FormStep n={0}>
+            <Field label={copy.assets.description} error={errors["asset.description"]}>
+              {(control) => <TextInput {...control} value={asset.description} onChange={(event) => { setAsset({ ...asset, description: event.target.value }); clear("asset.description"); }} />}
+            </Field>
+            </FormStep>
+            <FormStep n={1}>
+            <Field label={copy.assets.date} error={errors["asset.date"]}>
+              {(control) => <TextInput {...control} type="date" value={asset.acquiredOn} onChange={(event) => { setAsset({ ...asset, acquiredOn: event.target.value }); clear("asset.date"); }} />}
+            </Field>
+            <Field label={copy.assets.cost} error={errors["asset.cost"]}>
+              {(control) => <AmountInput {...control} value={asset.cost} onValueChange={(value) => { setAsset({ ...asset, cost: value }); clear("asset.cost"); }} />}
+            </Field>
+            </FormStep>
+            <FormStep n={2}>
+            <Field label={copy.assets.rate} optional error={errors["asset.rate"]}>
+              {(control) => <TextInput {...control} inputMode="decimal" value={asset.rate} onChange={(event) => { setAsset({ ...asset, rate: event.target.value }); clear("asset.rate"); }} />}
+            </Field>
+            <Field label={copy.assets.private} optional error={errors["asset.private"]}>
+              {(control) => <TextInput {...control} inputMode="decimal" value={asset.privateUse} onChange={(event) => { setAsset({ ...asset, privateUse: event.target.value }); clear("asset.private"); }} />}
+            </Field>
+            </FormStep>
+          </div>
+          <FormStep n={0}>
+            <label className="lh-choice"><input type="checkbox" checked={asset.isCar} onChange={(event) => setAsset({ ...asset, isCar: event.target.checked })} />{copy.assets.car}</label>
+          </FormStep>
+          </FormSteps>
+        </form>
+        </details>
+        {data.assets.length > 0 ? <><details className="lh-disclosure">
+        <summary>{copy.assets.soldTitle}</summary>
+        <form className={compact.stack} onSubmit={sellAsset} noValidate>
+          <div className={styles.fields}>
+            <Field label={copy.assets.choose} error={errors["sale.asset"]}>
+              {(control) => (
+                <Select {...control} value={sale.assetId} onChange={(event) => { setSale({ ...sale, assetId: event.target.value }); clear("sale.asset"); }}>
+                  <option value="">-</option>
+                  {data.assets.map((row) => <option key={row.asset.id} value={row.asset.id}>{row.asset.description}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label={copy.assets.soldDate} error={errors["sale.date"]}>
+              {(control) => <TextInput {...control} type="date" value={sale.date} onChange={(event) => { setSale({ ...sale, date: event.target.value }); clear("sale.date"); }} />}
+            </Field>
+            <Field label={copy.assets.soldFor} error={errors["sale.proceeds"]}>
+              {(control) => <AmountInput {...control} value={sale.proceeds} onValueChange={(value) => { setSale({ ...sale, proceeds: value }); clear("sale.proceeds"); }} />}
+            </Field>
+          </div>
+          {problemFor("asset-sold")}
+          <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "dispose_asset"}>{copy.assets.sold}</Button></div>
+        </form>
+        </details>
+        <details className="lh-disclosure">
+          <summary>{copy.assets.workings}</summary>
+          <div className="lh-actions">
+            <Button variant="secondary" busy={busy === "depreciation"} onClick={() => void act("assets", { action: "depreciation" }, { success: (json) => fill(copy.done.depreciation, { amount: formatMoney((json as { totalPence: number }).totalPence) }) })}>{copy.assets.depreciation}</Button>
+            <Button variant="secondary" busy={busy === "allowances"} onClick={() => void act("assets", { action: "allowances" })}>{copy.assets.allowances}</Button>
+          </div>
+        </details></> : null}
+        </> : null}
+      </>
+    ) },
+  };
+  type PartId = keyof typeof parts;
+  const partOf = (key: string): PartId | null => { const fix = CHECK_FIX[key]; return fix?.anchor ? fix.href.slice(1) as PartId : null; };
+  const inList = new Set(approved ? [] : steps.map((step) => partOf(step.key)));
+  const partSection = (id: PartId) => (inList.has(id) ? null : section(id, parts[id].title, stateBadge(parts[id].checks), parts[id].why, parts[id].body));
+
+  const prepayments = section("prepayments", copy.prepayments.title, toSort > 0 ? <Badge tone="warning">{fill(toSort === 1 ? copy.prepayments.toSortOne : copy.prepayments.toSort, { count: toSort })}</Badge> : copy.prepayments.none, copy.prepayments.why, (
+    <>
+      {data.apportionments.proposals.length === 0 ? null : (
+        <ul className={styles.proposals}>
+          {data.apportionments.proposals.map((proposal) => (
+            <li key={proposal.key}>
+              <span>{fill(copy.prepayments.proposal, { description: proposal.description, amount: formatMoney(proposal.amountPence), kind: copy.prepayments[proposal.kind] })}</span>
+              {canEdit ? <div className="lh-row-actions"><Button variant="secondary" busy={busy === "confirm_apportionment"} onClick={() => void act("prepayments", { action: "confirm_apportionment", key: proposal.key })}>{copy.prepayments.confirm}</Button></div> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.apportionments.suggestions.map((suggestion) => {
+        const key = `${suggestion.sourceId}:${suggestion.account}`;
+        const value = coverage[key] ?? { from: suggestion.invoiceDate, months: "12" };
+        if (!canEdit) return <p key={key}>{fill(copy.prepayments.suggestion, { description: suggestion.description, amount: formatMoney(suggestion.netPence) })}</p>;
+        return (
+          <form key={key} className={compact.stack} onSubmit={(event) => saveCoverage(event, suggestion, key, value)} noValidate>
+            <p>{fill(copy.prepayments.suggestion, { description: suggestion.description, amount: formatMoney(suggestion.netPence) })}</p>
+            <div className={styles.fields}>
+              <Field label={copy.prepayments.from} error={errors[`cov:${key}:from`]}>
+                {(control) => <TextInput {...control} type="date" value={value.from} onChange={(event) => { setCoverage({ ...coverage, [key]: { ...value, from: event.target.value } }); clear(`cov:${key}:from`); }} />}
+              </Field>
+              <Field label={copy.prepayments.months} error={errors[`cov:${key}:months`]}>
+                {(control) => <TextInput {...control} inputMode="numeric" value={value.months} onChange={(event) => { setCoverage({ ...coverage, [key]: { ...value, months: event.target.value } }); clear(`cov:${key}:months`); }} />}
+              </Field>
+            </div>
+            <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "coverage"}>{copy.prepayments.save}</Button></div>
+          </form>
+        );
+      })}
+      {problemFor("prepayments")}
+    </>
+  ));
+
+  const stepRow = (step: (typeof steps)[number]) => {
+    const fix = CHECK_FIX[step.key];
+    // With no bank line waiting, «To review» may be empty: Books says what the money is.
+    const page = step.key === "suspense_nil" && !step.checks.some((check) => check.key === "tray_empty") ? "/ledger" : fix?.href;
+    const part = partOf(step.key);
+    const todo = stepTodo(step, locale) ?? checkName(step.checks[0].key, locale);
+    const fixLabel = checkFixLabel(step.key, locale);
+    return (
+      <Row
+        key={step.key}
+        id={`check-${step.key}`}
+        title={<>{todo}{fixLabel ? <span className="sr-only"> {fixLabel}</span> : null}</>}
+        detail={stepDetail(step, locale)}
+        href={page && !part ? localeHref(`/business/${businessId}${page}`, locale) : undefined}
+        open={part ? openRows[part] ?? false : undefined}
+        onToggle={part ? (open) => setOpenRows((current) => ({ ...current, [part]: open })) : undefined}
+      >
+        {part ? <section className={compact.stack} id={part} aria-label={parts[part].title}>{sectionBody(parts[part].why, parts[part].body)}</section> : undefined}
+      </Row>
+    );
+  };
+
+  return (
+    <div className="lh-page">
+      <PageHeader title={copy.title} status={<Badge tone={approved ? "positive" : data.snapshot ? "warning" : "neutral"}>{approved ? copy.status.badgeApproved : data.snapshot ? copy.status.badgeReopened : copy.status.badgeNot}</Badge>} />
+      {picker}
+      {yearLoading ? <LoadingState label={copy.loading} rows={1} /> : null}
+      {!approved && !over ? <p className={compact.muted}>{fill(copy.status.notOver, { end: lastDay, from: formatDate(addDays(data.year.endDate, 1), locale) })}</p> : null}
+      {!approved && data.snapshot ? <Notice tone="warning">{copy.status.invalid}</Notice> : null}
+      {approved ? <Notice tone="success" action={<ButtonLink variant="primary" href={localeHref(`/business/${businessId}/filings`, locale)}>{copy.status.next}</ButtonLink>}>{fill(copy.status.closed, { date: formatDate(data.snapshot!.approvedAt, locale) })}</Notice> : null}
+      <ReadOnlyFields hide>{null}</ReadOnlyFields>
+
+      <div className={`lh-columns ${yearLoading ? compact.busy : ""}`} aria-busy={yearLoading}>
+        <div className={compact.stack}>
+          <section className={`lh-card ${compact.tight}`} id="checks" aria-labelledby="checks-title">
+            {approved ? <h2 className="sr-only" id="checks-title" tabIndex={-1}>{copy.status.badgeApproved}</h2>
+              : <h2 className={compact.title} id="checks-title" tabIndex={-1}>{steps.length === 0 ? (over ? fill(copy.checks.everything, { year: yearName }) : copy.checks.allDone) : fill(steps.length === 1 ? copy.checks.pendingOne : copy.checks.pending, { count: steps.length })}</h2>}
+            {steps.length > 0 && !approved ? <Rows labelledBy="checks-title">{steps.map(stepRow)}</Rows> : null}
+            {settled.length > 0 ? (
+              <Fold id="checks-done" title={fill(settled.length === 1 ? copy.checks.fineOne : copy.checks.fine, { count: settled.length })}>
+                <Rows>
+                  {settled.map((check) => (
+                    <Row
+                      key={check.key}
+                      id={`check-${check.key}`}
+                      title={checkName(check.key, locale)}
+                      detail={checkDetail(check, locale)}
+                      badge={<Badge tone={check.status === "done" ? "positive" : "neutral"}>{check.status === "done" ? copy.checks.done : copy.checks.not_applicable}</Badge>}
+                    />
+                  ))}
+                </Rows>
+              </Fold>
+            ) : null}
+          </section>
+
+          <div className={`lh-card ${compact.folds}`}>
+            {partSection("unpaid")}
+            {partSection("stock")}
+            {partSection("assets")}
+            {toSort > 0 ? prepayments : null}
+            {toSort === 0 || canEdit ? (
+              <Fold id="only-if" title={copy.onlyIf}>
+                <div>
+                  {toSort === 0 ? prepayments : null}
+                  {canEdit ? section("opening", copy.opening.title, null, copy.opening.why, (
+                    <form className={compact.stack} ref={openingForm} onSubmit={openingFlow.onSubmit(saveOpening)} noValidate>
+                      <FormSteps
+                        flow={openingFlow}
+                        end={(
+                          <>
+                            {savedOpening ? <Notice tone="success">{savedOpening}</Notice> : null}
+                            {problemFor("opening")}
+                            <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "opening_position"}>{copy.opening.save}</Button></div>
+                          </>
+                        )}
+                      >
+                      <FormStep n={[firstStep, firstStep + 1]}>
+                      <div className={styles.fields}>
+                        <FormStep n={firstStep}>
+                        {accounts.map((account) => (
+                          <Field key={account.id} label={fill(copy.opening.bank, { name: account.name })}>
+                            {(control) => (
+                              <AmountInput {...control} signed signLabels={{ positive: copy.opening.inCredit, negative: copy.opening.overdrawn }} value={opening.banks[account.id] ?? ""}
+                                onValueChange={(value) => setOpening({ ...opening, banks: { ...opening.banks, [account.id]: value } })} />
+                            )}
+                          </Field>
+                        ))}
+                        </FormStep>
+                        <FormStep n={firstStep + 1}>
+                        <Field label={copy.opening.stock}>
+                          {(control) => <AmountInput {...control} value={opening.stock} onValueChange={(value) => setOpening({ ...opening, stock: value })} />}
+                        </Field>
+                        </FormStep>
+                      </div>
+                      </FormStep>
+                      <FormStep n={firstStep + 2}>
+                      <div className={styles.fields}>
+                        <Field label={copy.opening.supplierRef} error={errors["opening.ref"]}>
+                          {(control) => <TextInput {...control} value={opening.ref} onChange={(event) => { setOpening({ ...opening, ref: event.target.value }); clear("opening.ref"); }} />}
+                        </Field>
+                        <Field label={copy.opening.supplierDate} error={errors["opening.date"]}>
+                          {(control) => <TextInput {...control} type="date" value={opening.date} onChange={(event) => { setOpening({ ...opening, date: event.target.value }); clear("opening.date"); }} />}
+                        </Field>
+                        <Field label={copy.opening.supplierAmount} error={errors["opening.amount"]}>
+                          {(control) => <AmountInput {...control} value={opening.amount} onValueChange={(value) => { setOpening({ ...opening, amount: value }); clear("opening.amount"); }} />}
+                        </Field>
+                      </div>
+                      </FormStep>
+                      </FormSteps>
+                    </form>
+                  )) : null}
+                </div>
+              </Fold>
+            ) : null}
+          </div>
+        </div>
+
+        <div className={compact.stack}>
+          <div className={`lh-card ${compact.folds}`}>
+            {section("bridge", copy.bridge.title, resultText.replace("{amount}", formatMoney(taxablePence)), copy.bridge.why, (
+              <>
+                <dl className={compact.figures}>
+                  {bridgeRows.map((row) => (
+                    <div className={row.total ? compact.strong : undefined} key={row.key}>
+                      <dt>{row.label}{row.guidance ? <> <ButtonLink variant="quiet" external href={row.guidance}>{copy.bridge.guidance}</ButtonLink></> : null}</dt>
+                      <dd>{row.total ? around(resultText, figure(row.figure, taxablePence, row.label)) : figure(row.figure, row.pence === 0 ? 0 : row.pence, row.label)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {bridge.questions.map((question) => {
+                  const answer = answers[question.key];
+                  const wording = question.key === "entertaining" ? fill(copy.bridge.entertaining, { amount: formatMoney(question.amountPence) }) : `${question.label} (${formatMoney(question.amountPence)})`;
+                  return (
+                    <div key={question.key} className={styles.question}>
+                      {canEdit ? <Chips
+                        label={wording}
+                        value={answer === undefined ? "" : answer ? "yes" : "no"}
+                        options={[{ value: "yes", label: copy.bridge.yes }, { value: "no", label: copy.bridge.no }]}
+                        onChange={(choice) => {
+                          void act("bridge", { action: "entertaining", allowable: choice === "yes" }).then((result) => { if (result.ok) setAnswers((current) => ({ ...current, [question.key]: choice === "yes" })); });
+                        }}
+                      /> : <p>{wording}</p>}
+                      {answer === undefined ? <p className={compact.muted}>{question.answered ? (canEdit ? copy.bridge.answered : copy.checks.done) : copy.bridge.unanswered}</p> : null}
+                    </div>
+                  );
+                })}
+                {problemFor("bridge")}
+              </>
+            ))}
+          </div>
+
+          {canEdit ? (
+            <section className={`lh-card ${compact.stack}`} id="approve" aria-labelledby="approve-title">
+              {approved ? (
+                <>
+                  <h2 className="sr-only" id="approve-title" tabIndex={-1}>{copy.approve.reopenTitle}</h2>
+                  <details className="lh-disclosure">
+                    <summary>{copy.approve.reopenTitle}</summary>
+                    <form className={compact.stack} onSubmit={(event) => void reopen(event)} noValidate>
+                      <p className={compact.muted}>{copy.approve.reopenWhy}</p>
+                      <Field label={copy.approve.reason} error={errors.reason}>
+                        {(control) => <TextInput {...control} maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); clear("reason"); }} />}
                       </Field>
-                    ))}
+                      {problemFor("approve")}
+                      <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "reopen"}>{copy.approve.reopen}</Button></div>
+                    </form>
+                  </details>
+                  <details className="lh-disclosure">
+                    <summary>{copy.status.fingerprint}</summary>
+                    <p className={compact.muted}>{data.snapshot!.sha256.slice(0, 12)}</p>
+                  </details>
+                </>
+              ) : (
+                <>
+                  <h2 className={compact.title} id="approve-title" tabIndex={-1}>{copy.approve.title}</h2>
+                  <p className={compact.muted} id="approve-why">{copy.approve.why}</p>
+                  {askedToClose && unexplained > 0 ? <Notice tone="warning">{unexplained === 1 ? copy.approve.leftOne : fill(copy.approve.left, { count: unexplained })}</Notice> : null}
+                  {steps.length > 0 ? (
+                    <details className="lh-disclosure" id="notes" ref={notesRef}>
+                      <summary>{copy.checks.noteToggle}</summary>
+                      <div className={styles.moreBody}>
+                        <p className={compact.muted}>{copy.checks.note}</p>
+                        {steps.map((step) => (
+                          <Field key={step.key} label={stepTodo(step, locale) ?? checkName(step.checks[0].key, locale)}>
+                            {(control) => <Textarea {...control} rows={2} value={notes[step.checks[0].key] ?? ""} onChange={(event) => { const text = event.target.value; setNotes((current) => ({ ...current, ...Object.fromEntries(step.checks.map((check) => [check.key, text])) })); }} />}
+                          </Field>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
+                  {problemFor("approve")}
+                  <div className="lh-actions">
+                    <Button variant={steps.length === 0 && over ? "primary" : "secondary"} aria-describedby="approve-why" onClick={askToClose}>{copy.approve.button}</Button>
                   </div>
-                </details>
-              ) : null}
-              {problemFor("approve")}
-              <div className="lh-actions">
-                <Button variant="primary" disabled={unexplained > 0} aria-describedby="approve-why" onClick={() => { setApproveError(null); setApproveOpen(true); }}>{copy.approve.button}</Button>
-              </div>
-            </>
-          )}
-        </section>
+                </>
+              )}
+            </section>
+          ) : null}
+        </div>
       </div>
-      </ReadOnlyFields>
 
       <ConfirmDialog
         open={approveOpen}
         tone="default"
         title={fill(copy.approve.confirmTitle, { range })}
-        body={<><p>{copy.approve.confirmBody}</p>{openChecks.length > 0 ? <p>{fill(copy.approve.confirmOpen, { count: openChecks.length })}</p> : null}</>}
+        body={<><p>{copy.approve.confirmBody}</p>{openChecks.length > 0 ? <p>{fill(copy.approve.confirmOpen, { count: openChecks.length })}</p> : null}{over ? null : <p>{fill(copy.approve.notOver, { end: lastDay })}</p>}</>}
         confirmLabel={copy.approve.confirm}
         cancelLabel={copy.approve.cancel}
         busy={busy === "approve"}

@@ -41,7 +41,7 @@
   "controls": {
     "from": "From",
     "to": "To",
-    "at": "At",
+    "at": "On this date",
     "year": "Year",
     "rangeInvalid": "The end date is before the start date.",
     "comparative": "Show last year alongside",
@@ -52,9 +52,9 @@
     "options": "Other dates and options"
   },
   "periods": {
-    "range": "{from} to {to}",
+    "range": "{from} – {to}",
     "at": "At {date}",
-    "lastYear": "Last year ({from} to {to})",
+    "lastYear": "Last year ({from} – {to})",
     "lastYearAt": "Last year (at {date})",
     "total": "Total"
   },
@@ -116,7 +116,8 @@
     "opening": "Opening balance",
     "moneyIn": "Money in",
     "moneyOut": "Money out",
-    "closing": "Balance at end of month"
+    "closing": "Balance at end of month",
+    "quiet": "{from} to {to}: nothing in or out"
   },
   "owed": {
     "current": "0 to 30 days",
@@ -127,7 +128,7 @@
     "total": "Total",
     "contact": "Name",
     "noContact": "No name on the entry",
-    "totalRow": "All"
+    "totalRow": "Total"
   },
   "gst": {
     "opening": "Owed at the start",
@@ -152,5 +153,22 @@
   },
   "pdf": {
     "generated": "Prepared from your records on {date}. Amounts in pounds sterling."
-  }
+  },
+  "answer": {
+    "made": "You made {amount}",
+    "lost": "You lost {amount}",
+    "madeOf": "Income {income}, costs {costs}",
+    "owns": "The business owns {amount} more than it owes",
+    "owes": "The business owes {amount} more than it owns",
+    "cashNow": "Your books show {amount} in the bank and in cash",
+    "cashAt": "Your books show {amount} in the bank and in cash at the end of {month}",
+    "suppliers": "Your books say you owe suppliers {amount}",
+    "customers": "Your books say customers owe you {amount}",
+    "old": "{amount} of it is more than 90 days old",
+    "gstOwe": "Your books say you owe Revenue Jersey {amount}",
+    "gstBack": "Your books say Revenue Jersey owes you {amount}"
+  },
+  "fileIncomplete": "The PDF and the CSV are incomplete too.",
+  "seeBills": "See unpaid bills",
+  "seeSales": "See sales invoices"
 }

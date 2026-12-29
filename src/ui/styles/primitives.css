@@ -1,5 +1,16 @@
 /* Shared primitives. Class names start with lh-. Pages use these through src/ui/primitives; they do not restyle them. */
 
+/* Page: the only place that decides its shape */
+.lh-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); min-width: 0; }
+.lh-measure { max-width: var(--lh-measure); }
+.lh-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5) var(--lh-space-6); align-items: start; min-width: 0; }
+.lh-columns > * { min-width: 0; }
+@media (min-width: 1100px) {
+  .lh-columns { grid-template-columns: minmax(0, 1fr) var(--lh-side); }
+  .lh-columns-lead { grid-template-columns: var(--lh-side) minmax(0, 1fr); }
+}
+.lh-standalone { padding: var(--lh-space-5) var(--lh-space-4); }
+
 /* Button */
 .lh-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--lh-space-2); min-width: var(--lh-target); min-height: var(--lh-target); padding: 0 var(--lh-space-4); border: 1px solid transparent; border-radius: var(--lh-radius-md); font: inherit; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: background-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), border-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
 .lh-button-primary { border-color: var(--lh-brand); background: var(--lh-brand); color: var(--lh-ink-inverse); }
@@ -8,7 +19,7 @@
 .lh-button-secondary:hover { background: var(--lh-surface-sunken); }
 .lh-button-danger { border-color: var(--lh-danger); background: var(--lh-danger); color: var(--lh-ink-inverse); }
 .lh-button-danger:hover { border-color: var(--lh-danger-strong); background: var(--lh-danger-strong); }
-/* With no border to show, the label starts almost where the text above it starts. */
+/* With no border to show, the label starts and ends where the text around it does. */
 .lh-button-quiet { padding: 0 var(--lh-space-1); background: transparent; color: var(--lh-brand-strong); }
 .lh-row-chevron { flex: none; color: var(--lh-ink-muted); }
 .lh-button-quiet:hover { color: var(--lh-brand); }
@@ -19,6 +30,7 @@
 .lh-button:disabled, .lh-button[aria-busy="true"], .lh-button[aria-disabled="true"] { border-color: var(--lh-border); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; text-decoration: none; }
 .lh-button-full { width: 100%; }
 .lh-button-icon-only { padding: 0; }
+.lh-button-quiet:not(.lh-button-full, .lh-button-icon-only) { margin-inline: calc(var(--lh-space-1) * -1); }
 .lh-button-icon { display: inline-flex; flex: none; width: 20px; height: 20px; }
 .lh-button-icon svg { width: 100%; height: 100%; }
 
@@ -60,7 +72,7 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 .lh-segment:first-child { border-radius: var(--lh-radius-md) 0 0 var(--lh-radius-md); }
 .lh-segment:last-child { border-radius: 0 var(--lh-radius-md) var(--lh-radius-md) 0; }
 .lh-segment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.lh-segment:has(input:checked) { z-index: 1; border-color: var(--lh-ink); background: var(--lh-ink); color: var(--lh-ink-inverse); }
+.lh-segment:has(input:checked) { z-index: 1; border-color: var(--lh-brand); background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
 .lh-segment:has(input:focus-visible) { z-index: 2; outline: 3px solid var(--lh-focus); outline-offset: 2px; }
 
 /* Amount input */
@@ -79,9 +91,10 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 /* Several actions in a narrow column (the review form's 28rem side at 1280 px) go one under the other instead of past its edge. */
 .lh-notice-action { flex: none; display: flex; flex-wrap: wrap; gap: var(--lh-space-2); max-width: 100%; }
 .lh-notice-error { border-color: var(--lh-danger); background: var(--lh-danger-soft); color: var(--lh-danger-strong); }
-.lh-notice-success { border-color: var(--lh-brand); background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
-.lh-notice-warning { border-color: var(--lh-warning-ink); background: var(--lh-warning-soft); color: var(--lh-warning-ink); }
-.lh-notice-info { border-color: var(--lh-border-control); background: var(--lh-surface-sunken); color: var(--lh-ink); }
+.lh-notice-success, .lh-notice-warning, .lh-notice-info { border-color: transparent; }
+.lh-notice-success { background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
+.lh-notice-warning { background: var(--lh-warning-soft); color: var(--lh-warning-ink); }
+.lh-notice-info { background: var(--lh-surface-sunken); color: var(--lh-ink); }
 
 /* Toast */
 .lh-toast-region { position: fixed; z-index: var(--lh-z-toast); left: 50%; bottom: calc(var(--lh-tabbar-h) + env(safe-area-inset-bottom) + var(--lh-space-3)); display: grid; gap: var(--lh-space-2); width: min(100% - 2 * var(--lh-space-4), 28rem); transform: translateX(-50%); pointer-events: none; }
@@ -95,6 +108,13 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 .lh-toast :focus-visible { outline-color: var(--lh-focus-inverse); }
 .lh-toast-dismiss svg { width: 20px; height: 20px; }
 .platform-shell .lh-toast-region { bottom: calc(env(safe-area-inset-bottom) + var(--lh-space-3)); }
+/* On a phone the text keeps its width: a long action goes under it, a short one stays beside it. */
+@media (max-width: 639.98px) {
+  .lh-toast { position: relative; flex-wrap: wrap; row-gap: 0; padding-right: calc(var(--lh-target) + var(--lh-space-2)); }
+  .lh-toast-message { flex-basis: 9rem; }
+  .lh-toast-action { margin-left: auto; }
+  .lh-toast-dismiss { position: absolute; top: var(--lh-space-1); right: var(--lh-space-1); }
+}
 @media (min-width: 900px) {
   .lh-toast-region, .platform-shell .lh-toast-region { left: auto; right: var(--lh-space-6); bottom: var(--lh-space-6); width: 26rem; transform: none; }
 }
@@ -116,6 +136,12 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (min-width: 640px) {
   .lh-sheet { max-width: 40rem; margin-inline: auto; }
 }
+/* In the middle of a computer screen. */
+@media (min-width: 900px) {
+  .lh-sheet { inset: 0; width: min(100% - 2rem, 32rem); max-width: none; height: fit-content; max-height: 80dvh; margin: auto; border-radius: var(--lh-radius-lg); }
+  .lh-sheet-panel { max-height: 80dvh; }
+}
+.lh-more-list { display: grid; gap: var(--lh-space-2); }
 
 /* Data table (becomes cards under 640 px) */
 /* Positioned, so the hidden words of a cell scroll with it instead of widening the page. */
@@ -177,26 +203,85 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (min-width: 640px) {
   .lh-table-compact th, .lh-table-compact td { padding-inline: var(--lh-space-3); }
   .lh-table-wrap:focus-visible { outline-offset: -3px; }
+  .lh-table :is(.lh-align-end, .lh-nowrap) { white-space: nowrap; overflow-wrap: normal; }
 }
+@media (max-width: 639.98px) { .lh-table td.lh-phone-hidden { display: none !important; } }
+
+/* Rows: one line per thing. Two lines on a phone or in a narrow column; columns shared by the whole list from 44rem of its own width. */
+.lh-rows-box { container-type: inline-size; min-width: 0; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+.lh-rows { margin: 0; padding: 0; list-style: none; }
+.lh-row { min-width: 0; padding-inline: var(--lh-space-4); }
+.lh-row + .lh-row { border-top: 1px solid var(--lh-border); }
+.lh-row-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-content: center; align-items: center; min-height: 3.75rem; padding-block: var(--lh-space-2); }
+.lh-row-title { grid-column: 1; justify-self: start; min-width: var(--lh-target); margin: -0.65rem 0; padding: 0.65rem 0; border: 0; background: none; color: var(--lh-ink); font: inherit; font-weight: 600; text-align: start; text-decoration: none; overflow-wrap: anywhere; }
+:is(a, button).lh-row-title { cursor: pointer; }
+:is(a, button).lh-row-title::after { content: ""; position: absolute; inset: 0; }
+:is(a, button).lh-row-title:hover { color: var(--lh-brand-strong); }
+.lh-row-title:focus-visible { outline: none; }
+.lh-row-head:has(> .lh-row-title:focus-visible) { outline: 3px solid var(--lh-focus); outline-offset: -3px; border-radius: var(--lh-radius-sm); }
+.lh-row-detail { grid-column: 1; min-width: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
+.lh-row-amount { grid-column: 2; grid-row: 1; align-self: start; justify-self: end; margin-inline-start: var(--lh-space-3); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lh-row-badge { grid-column: 2; grid-row: 2; justify-self: end; margin-inline-start: var(--lh-space-3); }
+/* With nothing under them, the name and what closes the line sit in the middle of it. */
+:where(.lh-row-head:not(:has(> .lh-row-detail))) > .lh-row-title,
+:where(.lh-row-head:not(:has(> .lh-row-detail, > .lh-row-amount))) > .lh-row-badge,
+:where(.lh-row-head:not(:has(> .lh-row-detail, > .lh-row-badge))) > .lh-row-amount { grid-row: 1 / span 2; align-self: center; }
+.lh-row-end { position: relative; z-index: 1; grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; justify-content: flex-end; margin-inline-start: var(--lh-space-3); }
+.lh-row-end:has(> .lh-row-chevron) { z-index: auto; margin-inline-start: var(--lh-space-2); }
+.lh-row-below { display: grid; gap: var(--lh-space-2); min-width: 0; padding-bottom: var(--lh-space-3); }
+.lh-row-panel { display: grid; gap: var(--lh-space-3); min-width: 0; padding: var(--lh-space-1) 0 var(--lh-space-4); }
+.lh-row-panel[hidden] { display: none; }
+.lh-late { color: var(--lh-danger-strong); font-weight: 600; }
+:is(.lh-card, .lh-sheet-body) .lh-rows-box { border: 0; border-radius: 0; background: none; }
+:is(.lh-card, .lh-sheet-body) .lh-row { padding-inline: 0; }
+@supports (grid-template-columns: subgrid) {
+  @container (min-width: 44rem) {
+    .lh-rows { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) auto auto auto; }
+    .lh-row, .lh-row-head { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+    .lh-row-head { min-height: 3.25rem; }
+    .lh-row-title { grid-row: 1; }
+    .lh-row-detail { grid-column: 2; grid-row: 1; margin-inline-start: var(--lh-space-4); }
+    .lh-row-head:not(:has(> .lh-row-detail)) > .lh-row-title { grid-column: 1 / 3; }
+    .lh-row-badge { grid-column: 3; grid-row: 1; justify-self: start; margin-inline-start: var(--lh-space-4); }
+    .lh-row-amount { grid-column: 4; grid-row: 1; align-self: center; margin-inline-start: var(--lh-space-4); }
+    .lh-row-end { grid-column: 5; grid-row: 1; margin-inline-start: var(--lh-space-4); }
+    .lh-row-below, .lh-row-panel { grid-column: 1 / -1; }
+  }
+}
+.lh-row-chevron-down { transform: rotate(90deg); }
+[aria-expanded="true"] ~ .lh-row-end .lh-row-chevron-down { transform: rotate(-90deg); }
 
 /* States */
-.lh-empty { display: grid; gap: var(--lh-space-2); justify-items: start; padding: var(--lh-space-6); border: 1px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); }
+.lh-empty { display: grid; gap: var(--lh-space-2); justify-items: start; padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+@media (min-width: 640px) { .lh-empty { padding: var(--lh-space-6); } }
+:is(.lh-card, .lh-sheet-body) .lh-empty { padding: 0; border: 0; background: none; }
+.lh-state-title { display: flex; align-items: flex-start; gap: var(--lh-space-2); }
+.lh-state-icon { flex: none; width: 24px; height: 24px; }
+.lh-empty .lh-state-icon { color: var(--lh-brand); }
 .lh-empty-title, .lh-error-title { margin: 0; font-size: var(--lh-text-lg); }
 .lh-empty-body, .lh-error-body { margin: 0; color: var(--lh-ink-muted); max-width: 40rem; }
 .lh-empty-action { margin-top: var(--lh-space-2); }
-.lh-loading { display: grid; gap: var(--lh-space-3); width: min(100%, 61.25rem); margin: 0 auto; }
-.lh-skeleton { height: 1.125rem; border-radius: var(--lh-radius-sm); background: linear-gradient(90deg, var(--lh-surface-sunken) 0, var(--lh-border) 50%, var(--lh-surface-sunken) 100%); background-size: 200% 100%; animation: lh-shimmer 1.2s ease-in-out infinite; }
+/* Only drawn if it takes a while. */
+.lh-loading { display: grid; gap: var(--lh-space-3); width: min(100%, 61.25rem); margin: 0 auto; animation: lh-appear 1ms linear 200ms both; }
+@keyframes lh-appear { from { opacity: 0; } to { opacity: 1; } }
+.lh-skeleton { height: 1.125rem; border-radius: var(--lh-radius-sm); background: linear-gradient(90deg, var(--lh-surface-sunken) 0, var(--lh-bg) 50%, var(--lh-surface-sunken) 100%); background-size: 200% 100%; animation: lh-shimmer 1.2s ease-in-out infinite; }
 .lh-skeleton-wide { width: 40%; }
 .lh-skeleton-row { height: 4rem; border-radius: var(--lh-radius-md); }
 @keyframes lh-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .lh-skeleton { animation: none; } }
-.lh-error { display: grid; gap: var(--lh-space-3); justify-items: start; width: min(100%, 61.25rem); margin: 0 auto; padding: var(--lh-space-6); border: 1px solid var(--lh-danger); border-radius: var(--lh-radius-lg); background: var(--lh-danger-soft); color: var(--lh-danger-strong); }
+.lh-error { display: grid; gap: var(--lh-space-3); justify-items: start; width: min(100%, 61.25rem); margin: 0 auto; padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); color: var(--lh-ink); }
+:is(.lh-card, .lh-sheet-body) .lh-error { padding: 0; border: 0; background: none; }
+.lh-error .lh-state-icon { color: var(--lh-danger); }
 .lh-error-title { color: var(--lh-ink); font-size: var(--lh-text-xl); }
-.lh-error-body { color: var(--lh-danger-strong); }
+.lh-error-body { color: var(--lh-ink-muted); }
 .lh-error-heading-1 { font-size: var(--lh-text-2xl); }
 
 /* Page header */
 .lh-page-header { display: grid; justify-items: start; gap: var(--lh-space-2); margin-bottom: var(--lh-space-6); }
+@media (max-width: 899.98px) { .lh-page-header { margin-bottom: var(--lh-space-4); } }
+.lh-page > .lh-page-header { margin-bottom: 0; }
+.lh-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-3); min-width: 0; }
+.lh-title-status { flex: none; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 /* The action sits on the title's line while both fit, on any width; if not, it goes under it. */
 .lh-page-header:has(> .lh-actions) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-4); }
 .lh-page-header:has(> .lh-actions) > :is(.lh-back-line, .lh-page-description) { flex: 1 0 100%; }
@@ -205,9 +290,11 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-page-header > .lh-actions > .lh-button { width: auto; }
 .lh-back { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; text-decoration: none; transition: color 160ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
 .lh-back:hover { color: var(--lh-brand); }
-.lh-page-title { margin: 0; color: var(--lh-ink); font-size: min(var(--lh-text-2xl), max(28px, 9.5vw)); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.lh-page-title { margin: 0; color: var(--lh-ink); font-size: min(1.5rem, max(24px, 8vw)); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .lh-page-description { margin: 0; max-width: 42rem; color: var(--lh-ink-muted); }
-@media (min-width: 640px) { .lh-page-title { font-size: var(--lh-text-3xl); } }
+/* It keeps its line to itself, and its reading width. */
+.lh-page-header:has(> .lh-actions) > .lh-page-description { max-width: none; padding-right: max(0px, 100% - 42rem); }
+@media (min-width: 640px) { .lh-page-title { font-size: var(--lh-text-2xl); } }
 
 /* Search above a long list */
 .lh-searchable { display: grid; gap: var(--lh-space-3); min-width: 0; }
@@ -227,10 +314,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-badge-neutral { background: var(--lh-surface-sunken); color: var(--lh-ink-muted); }
 
 /* Tabs and chips inside a page */
-.lh-tabs { display: flex; flex-wrap: wrap; gap: var(--lh-space-1); padding: var(--lh-space-1); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
-.lh-tab { display: inline-flex; align-items: center; min-height: var(--lh-target); padding: 0 var(--lh-space-4); border: 0; border-radius: var(--lh-radius-md); background: transparent; color: var(--lh-ink-muted); cursor: pointer; font: inherit; font-size: var(--lh-text-sm); font-weight: 600; }
+.lh-tabs { display: flex; gap: var(--lh-space-1); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; box-shadow: inset 0 -1px var(--lh-border); }
+.lh-tabs::-webkit-scrollbar { display: none; }
+.lh-tab { display: inline-flex; flex: none; align-items: center; min-height: var(--lh-target); padding: 0 var(--lh-space-3); border: 0; border-bottom: 3px solid transparent; border-radius: var(--lh-radius-sm) var(--lh-radius-sm) 0 0; background: transparent; color: var(--lh-ink-muted); cursor: pointer; font: inherit; font-weight: 500; white-space: nowrap; }
 .lh-tab:hover { background: var(--lh-surface-sunken); color: var(--lh-ink); }
-.lh-tab[aria-selected="true"] { background: var(--lh-ink); color: var(--lh-ink-inverse); }
+.lh-tab[aria-selected="true"] { border-bottom-color: var(--lh-brand); color: var(--lh-brand-strong); font-weight: 600; }
+.lh-tab:focus-visible { outline-offset: -3px; }
 .lh-chips { min-width: 0; margin: 0; padding: 0; border: 0; }
 .lh-chips legend { padding: 0; margin-bottom: var(--lh-space-2); font-weight: 600; }
 .lh-chips-list { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
@@ -238,8 +327,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-chip:hover { background: var(--lh-surface-sunken); }
 .lh-chip[aria-pressed="true"] { border-color: var(--lh-brand); background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
 @media (max-width: 639.98px) {
-  .lh-tabs { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; }
-  .lh-tab { flex: none; scroll-snap-align: start; }
+  .lh-tab { padding: 0 var(--lh-space-2); }
 }
 
 /* Card, inset, disclosure */
@@ -251,13 +339,14 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-card > .lh-disclosure:first-child { border-top: 0; }
 .lh-disclosure summary { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); padding: 0; cursor: pointer; font-size: var(--lh-text-md); font-weight: 600; list-style: none; }
 .lh-disclosure summary::-webkit-details-marker { display: none; }
-.lh-disclosure summary::after { content: ""; flex: none; width: 0.6rem; height: 0.6rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }
-.lh-disclosure[open] summary::after { transform: rotate(-135deg); }
+/* The same arrow as RowChevron, pointing down. */
+.lh-disclosure summary::after { content: ""; flex: none; width: 20px; height: 20px; background: var(--lh-ink-muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform var(--lh-dur) ease-out; }
+.lh-disclosure[open] > summary::after { transform: rotate(180deg); }
 
 @media (max-width: 639.98px) {
   .lh-actions { flex-direction: column; align-items: stretch; }
   .lh-actions > .lh-button-primary { order: -1; }
-  .lh-actions > .lh-button { width: 100%; }
+  .lh-actions > .lh-button { width: 100%; margin-inline: 0; }
   /* Side by side while the labels fit on one line, one under the other when they do not. A button with no border takes only its label. */
   .lh-row-actions > * { flex: 1 1 auto; min-width: min(9rem, 100%); }
   .lh-row-actions > .lh-button-quiet { flex: 0 1 auto; min-width: var(--lh-target); }

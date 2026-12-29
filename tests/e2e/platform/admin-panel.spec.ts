@@ -36,7 +36,7 @@ test("allows only active platform administrators into the global panel", async (
   const businesses = platformAdmin.getByRole("table", { name: "Businesses", exact: true });
   await expect(businesses.getByRole("row").filter({ hasText: seed.pendingBusiness.name })).toBeVisible();
   await expect(businesses.getByRole("row").filter({ hasText: seed.activeBusiness.name })).toContainText(seed.ownerEmail);
-  await expect(platformAdmin.getByRole("button", { name: "Show all", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(platformAdmin.getByRole("button", { name: /^All \d/ })).toHaveAttribute("aria-pressed", "true");
 
   await platformAdmin.goto("/admin/projects");
   await expect(platformAdmin.getByRole("heading", { level: 1, name: "Projects", exact: true })).toBeVisible();
@@ -46,18 +46,18 @@ test("allows only active platform administrators into the global panel", async (
   await expect(platformAdmin.getByRole("heading", { level: 1, name: "Administrators", exact: true })).toBeVisible();
   await expect(platformAdmin.getByRole("heading", { level: 2, name: "Platform administrators", exact: true })).toBeVisible();
   await expect(platformAdmin.getByRole("heading", { level: 2, name: "Business administrators", exact: true })).toBeVisible();
-  await expect(platformAdmin.getByRole("table", { name: "Platform administrators", exact: true })).toBeVisible();
+  await expect(platformAdmin.getByRole("list", { name: "Platform administrators", exact: true })).toBeVisible();
   const businessAdministrators = platformAdmin.getByRole("table", { name: "Administrators", exact: true });
   await expect(businessAdministrators.getByRole("row").filter({ hasText: seed.administratorEmail })).toContainText(seed.activeBusiness.name);
 
   // The overview links open the section already filtered, and the chips filter the table.
   await platformAdmin.goto("/admin/businesses?status=pending&locale=en");
-  await expect(platformAdmin.getByRole("button", { name: "Pending", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(platformAdmin.getByRole("button", { name: /^Pending \d/ })).toHaveAttribute("aria-pressed", "true");
   await expect(businesses.getByRole("row").filter({ hasText: seed.activeBusiness.name })).toHaveCount(0);
-  await platformAdmin.getByRole("button", { name: "Show all", exact: true }).click();
+  await platformAdmin.getByRole("button", { name: /^All \d/ }).click();
   await expect(businesses.getByRole("row").filter({ hasText: seed.activeBusiness.name })).toBeVisible();
   await platformAdmin.goto("/admin/businesses?status=nonsense");
-  await expect(platformAdmin.getByRole("button", { name: "Show all", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(platformAdmin.getByRole("button", { name: /^All \d/ })).toHaveAttribute("aria-pressed", "true");
   await platformAdmin.close();
 });
 
@@ -121,10 +121,12 @@ test("confirms a business status action and refreshes the safe server DTO", asyn
   const dialog = platformAdmin.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: `Approve ${businessName}?` })).toBeVisible();
-  const date = dialog.getByLabel(/service expiration/i);
+  const date = dialog.getByLabel("Service ends");
   await expect(date).toBeVisible();
-  await expect(date).toBeFocused();
-  // The date is prefilled with one year from today.
+  // Everything is filled in, so the focus is on the answer. The date is one year from today.
+  const answer = dialog.getByRole("button", { name: "Approve", exact: true });
+  await expect(answer).toBeFocused();
+  await expect(dialog.getByLabel("Reason")).toHaveValue("Approved");
   const nextYear = new Date();
   nextYear.setUTCFullYear(nextYear.getUTCFullYear() + 1);
   await expect(date).toHaveValue(new RegExp(`^${nextYear.getUTCFullYear()}-\\d{2}-\\d{2}$`));
@@ -134,7 +136,7 @@ test("confirms a business status action and refreshes the safe server DTO", asyn
   await expect(dialog).toBeHidden();
   await expect(approveButton).toBeFocused();
   await approveButton.click();
-  await expect(date).toBeFocused();
+  await expect(answer).toBeFocused();
   await date.fill("2030-01-01");
 
   let requestCount = 0;
@@ -155,6 +157,7 @@ test("confirms a business status action and refreshes the safe server DTO", asyn
   diagnostics.allowConsoleError(/409/);
 
   // An empty reason sends nothing and says so next to the field.
+  await dialog.getByLabel("Reason").fill("");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog.getByText("Write a reason.")).toBeVisible();
   expect(requestCount).toBe(0);
@@ -171,7 +174,7 @@ test("confirms a business status action and refreshes the safe server DTO", asyn
   await expect(dialog).toBeVisible();
   expect(requestCount).toBe(2);
   releaseRequest();
-  await expectToast(platformAdmin, "Action saved.");
+  await expectToast(platformAdmin, `${businessName} is approved.`);
   await expect(dialog).toBeHidden();
   await expect(businessRow).toContainText("Active");
   await expect(businessRow).toContainText("task6-requester@example.com");

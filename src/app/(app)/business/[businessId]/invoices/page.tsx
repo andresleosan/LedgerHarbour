@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Fragment, type ReactNode } from "react";
 
 import { readOnce } from "@/db/read-once";
 import { getCurrentIdentity } from "@/modules/auth/session";
@@ -8,7 +8,12 @@ import type { BusinessId } from "@/modules/tenancy/types";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
-import { Badge, ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
+import { createAllocationReader } from "@/modules/bank/allocations";
+import { createPurchaseOpenItemSource } from "@/modules/purchases/open-items";
+import type { OpenItem } from "@/modules/registry/contract";
+import { dueText } from "@/ui/due-text";
+import { formatMoney } from "@/ui/format";
+import { Badge, ButtonLink, EmptyState, Notice, PageHeader, Row, SearchableRows } from "@/ui/primitives";
 import { listDocuments } from "@/modules/documents/document-list-service";
 import { failureFromSummary, invoicesUseReader, type InvoiceReadingFailure } from "@/modules/invoices/invoice-reading";
 import { invoiceReviewDependencies } from "@/modules/invoices/invoice-route-support";
@@ -20,7 +25,8 @@ import type { StoredPaper } from "../upload/paper-queue";
 import rowStyles from "./_components/invoice-rows.module.css";
 import { dateText, inYourFavour, lacksPayment, totalText } from "./_components/invoice-text";
 import { PendingInvoices as PendingInvoicesPanel } from "./_components/PendingInvoices";
-import { RowArrow } from "./_components/RowArrow";
+import { PayInvoice } from "./_components/PayInvoice";
+import { fill, ISO_DAY, penceOf, type MoneyAccount } from "./[invoiceId]/review-shared";
 import { FollowedPapers } from "./FollowedPapers";
 import InvoiceFilters from "./InvoiceFilters";
 
@@ -94,8 +100,8 @@ async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ bu
   const names: Record<Filter, string> = { needs_review: copy.chipNeedsReview, unpaid: copy.chipUnpaid, all: copy.chipAll, failed: copy.chipFailed };
   const options = FILTERS.filter((value) => value !== "failed" || counts.failed > 0 || filter === "failed").map((value) => ({
     value,
-    // Counts are unknown when the list could not be loaded; "all" needs none.
-    label: listError || value === "all" ? names[value] : `${names[value]} (${counts[value]})`,
+    // Counts are unknown when the list could not be loaded.
+    label: listError ? names[value] : `${names[value]} (${counts[value]})`,
     href: `/business/${businessId}/invoices?locale=${locale}&status=${value}`,
   }));
   const visible = filter === "needs_review" ? [] : invoices.filter(matches[filter]).sort((left, right) => (right.invoiceDate ?? "").localeCompare(left.invoiceDate ?? "") || right.createdAt.localeCompare(left.createdAt));
@@ -116,17 +122,76 @@ async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ bu
   }
 
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? copy.rowTitleUnknown;
-  /** How it stands, in one or two words; a paid invoice says it quietly. */
-  const standing = (invoice: InvoiceListItem) => {
-    if (discarded(invoice)) return <Badge tone="neutral">{copy.badgeDiscarded}</Badge>;
-    if (invoice.reviewState !== "approved") return <Badge tone={unread(invoice) ? "negative" : "warning"}>{unread(invoice) ? copy.failed : copy.needsReview}</Badge>;
-    const text = invoice.voidedAt ? copy.stateVoided : inYourFavour(invoice) ? copy.stateInYourFavour : lacksPayment(invoice) ? copy.statePaymentMissing : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
-    return text ? <span data-testid="invoice-payment">{unpaid(invoice) ? <Badge tone="warning">{text}</Badge> : <span className={rowStyles.meta}>{text}</span>}</span> : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const dueDay = (invoice: InvoiceListItem) => (ISO_DAY.test(invoice.dueDate ?? "") ? invoice.dueDate! : null);
+  const isLate = (invoice: InvoiceListItem) => unpaid(invoice) && (dueDay(invoice) ?? today) < today;
+  /** What is normal is said in grey; a badge is for what is not. */
+  const standing = (invoice: InvoiceListItem): { quiet?: string; badge?: ReactNode } => {
+    if (discarded(invoice)) return { badge: <Badge tone="neutral">{copy.badgeDiscarded}</Badge> };
+    if (invoice.reviewState !== "approved") return { badge: <Badge tone={unread(invoice) ? "negative" : "warning"}>{unread(invoice) ? copy.failed : copy.needsReview}</Badge> };
+    if (invoice.voidedAt) return { badge: <span data-testid="invoice-payment"><Badge tone="neutral">{copy.stateVoided}</Badge></span> };
+    if (unpaid(invoice)) return { badge: <span data-testid="invoice-payment"><Badge tone={isLate(invoice) ? "negative" : "warning"}>{isLate(invoice) ? copy.stateOverdue : copy.stateUnpaid}</Badge></span> };
+    return { quiet: inYourFavour(invoice) ? copy.stateInYourFavour : lacksPayment(invoice) ? copy.statePaymentMissing : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : undefined };
+  };
+  const dots = (parts: ReactNode[]) => parts.filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 ? " · " : null}{part}</Fragment>);
+
+  // «Not paid»: what is left of each one, which a part paid by the bank makes less than its total.
+  const left = new Map<string, OpenItem>();
+  let accounts: MoneyAccount[] = [];
+  let hasOpenYear = false;
+  if (filter === "unpaid" && visible.length > 0) {
+    const { bankRepository, moneyRepository, invoiceRepository } = getPersistenceContext();
+    const [items, listed, years] = await Promise.all([
+      createPurchaseOpenItemSource(() => ({ invoices: invoiceRepository, allocations: createAllocationReader(bankRepository, moneyRepository), money: moneyRepository })).list(businessId as BusinessId),
+      moneyRepository.listAccounts(businessId as BusinessId), moneyRepository.listYears(businessId as BusinessId),
+    ]);
+    for (const item of items) left.set(item.id, item);
+    accounts = listed.map(({ id, name, kind, isActive }) => ({ id, name, kind, isActive }));
+    hasOpenYear = years.some((year) => year.status === "open");
+    visible.sort((one, other) => (dueDay(one) ?? "9999").localeCompare(dueDay(other) ?? "9999") || (one.invoiceDate ?? "").localeCompare(other.invoiceDate ?? ""));
+  }
+  const foreign = (invoice: InvoiceListItem) => Boolean(left.get(invoice.id)?.abroad) || !["", "GBP", "£"].includes((invoice.currencyReference ?? "").trim().toUpperCase());
+  /** In pence, or null when it is not in pounds or there is nothing to work it out from. */
+  const owed = (invoice: InvoiceListItem) => { const item = left.get(invoice.id); return item && !foreign(invoice) ? Math.abs(item.outstandingPence) : null; };
+  const untouched = (invoice: InvoiceListItem) => { const item = left.get(invoice.id); return item !== undefined && Math.abs(item.outstandingPence) === penceOf(invoice.total); };
+  const sumOf = (list: InvoiceListItem[]) => list.reduce((sum, invoice) => sum + (owed(invoice) ?? 0), 0);
+  const late = sumOf(visible.filter(isLate));
+  const abroad = visible.filter(foreign).length;
+  const canPayFromAccount = hasOpenYear && accounts.some((account) => account.isActive);
+  const notCounted = filter === "unpaid" && counts.needs_review > 0 ? (
+    <div><ButtonLink variant="quiet" href={`/business/${businessId}/invoices?locale=${locale}&status=needs_review`}>{fill(counts.needs_review === 1 ? copy.notCountedOne : copy.notCounted, { n: counts.needs_review })}</ButtonLink></div>
+  ) : null;
+
+  const row = (invoice: InvoiceListItem) => {
+    const { quiet, badge } = standing(invoice);
+    const day = dateText(invoice.invoiceDate, locale);
+    const due = dueDay(invoice) ? dueText(dueDay(invoice)!, today, locale) : null;
+    const rest = owed(invoice);
+    const paidSoFar = rest === null ? 0 : Math.max((penceOf(invoice.total) ?? 0) - rest, 0);
+    return (
+      <Row
+        key={invoice.id} testId="invoice-row" href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}${unread(invoice) ? "&mode=manual" : ""}`}
+        title={<>{rowTitle(invoice)}<span className="sr-only"> {unread(invoice) ? captureCopy.list.fillByHand : copy.openReview}</span></>}
+        detail={filter === "unpaid" ? dots([
+          due ? <span className={due.late ? "lh-late" : undefined}>{due.text}</span> : day ? fill(copy.invoiceOf, { date: day }) : null,
+          paidSoFar > 0 ? fill(copy.alreadyPaid, { amount: formatMoney(paidSoFar) }) : null,
+        ]) : dots([
+          day, categories.get(invoice.id),
+          // LH-082 (AUT-4): entered by the reader by itself, with no person's review.
+          invoice.reviewState === "approved" && invoice.approvedBy === "reader" ? <span data-testid="invoice-auto-approved">{captureCopy.list.autoApproved}</span> : null,
+          quiet ? <span data-testid="invoice-payment">{quiet}</span> : null,
+        ])}
+        badge={filter !== "unpaid" ? badge : canEdit && untouched(invoice) ? (
+          <PayInvoice locale={locale} invoice={{ id: invoice.id, supplier: rowTitle(invoice), total: invoice.total, currencyReference: invoice.currencyReference, invoiceDate: invoice.invoiceDate }} accounts={accounts} canPayFromAccount={canPayFromAccount} />
+        ) : undefined}
+        amount={filter === "unpaid" && rest !== null ? formatMoney(rest) : totalText(invoice)}
+      />
+    );
   };
   const uploadHref = `/business/${businessId}/upload?locale=${locale}`;
 
   return (
-    <div className={styles.page}>
+    <div className="lh-page">
       <PageHeader title={copy.listTitle} />
       {beingRead.length > 0 ? (
         <section className={styles.stackTight} aria-labelledby="being-read-title" data-testid="invoices-being-read">
@@ -150,28 +215,22 @@ async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ bu
           {pending && invoices.length > 0 ? (
             <PendingInvoicesPanel
               businessId={businessId} locale={locale} initial={pending}
-              empty={<EmptyState title={captureCopy.pending.allClear} body={captureCopy.pending.allClearBody} action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?locale=${locale}&status=all`}>{copy.showAll}</ButtonLink>} />}
+              empty={<EmptyState title={captureCopy.pending.allClearBody} tone={beingRead.length === 0 && notRead.length === 0 ? "done" : undefined} action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?locale=${locale}&status=all`}>{copy.showAll}</ButtonLink>} />}
             />
           ) : null}
+          {filter === "unpaid" && visible.length > 0 ? (
+            <div className={rowStyles.stack}>
+              <p className={rowStyles.sum}>{dots([
+                // With none in pounds there is no sum to say: «£0.00 to pay» would read as nothing owed.
+                abroad === visible.length ? fill(abroad === 1 ? copy.onlyOtherCurrencyOne : copy.onlyOtherCurrency, { n: abroad }) : fill(counts.needs_review > 0 ? copy.toPaySoFar : copy.toPay, { amount: formatMoney(sumOf(visible)) }),
+                late > 0 ? <span className="lh-late">{fill(copy.overdueSum, { amount: formatMoney(late) })}</span> : null,
+                abroad > 0 && abroad < visible.length ? fill(abroad === 1 ? copy.otherCurrencyOne : copy.otherCurrency, { n: abroad }) : null,
+              ])}</p>
+              {notCounted}
+            </div>
+          ) : visible.length === 0 ? notCounted : null}
           {visible.length > 0 ? (
-            <SearchableRows key={filter} className={rowStyles.list} label={copy.listTitle} searchLabel={copy.search} rows={visible.map((invoice) => ({ id: invoice.id, text: [invoice.supplier, invoice.invoiceNumber, totalText(invoice), dateText(invoice.invoiceDate, locale), categories.get(invoice.id)].filter(Boolean).join(" "), row: (
-                <li className={rowStyles.row} key={invoice.id} data-testid="invoice-row">
-                  <div className={rowStyles.main}>
-                    <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}${unread(invoice) ? "&mode=manual" : ""}`}>{rowTitle(invoice)}<span className="sr-only"> {unread(invoice) ? captureCopy.list.fillByHand : copy.openReview}</span></Link>
-                    <p className={rowStyles.meta}>
-                      {dateText(invoice.invoiceDate, locale)}
-                      {/* LH-082 (AUT-4): entered by the reader by itself, with no person's review. */}
-                      {invoice.reviewState === "approved" && invoice.approvedBy === "reader" ? <> · <span data-testid="invoice-auto-approved">{captureCopy.list.autoApproved}</span></> : null}
-                      {categories.has(invoice.id) ? `${dateText(invoice.invoiceDate, locale) ? " · " : ""}${categories.get(invoice.id)}` : null}
-                    </p>
-                  </div>
-                  <div className={rowStyles.side}>
-                    {standing(invoice)}
-                    <span className={rowStyles.amount}>{totalText(invoice)}</span>
-                  </div>
-                  <RowArrow />
-                </li>
-              ) }))} />
+            <SearchableRows key={filter} label={copy.listTitle} searchLabel={copy.search} rows={visible.map((invoice) => ({ id: invoice.id, text: [invoice.supplier, invoice.invoiceNumber, totalText(invoice), dateText(invoice.invoiceDate, locale), categories.get(invoice.id)].filter(Boolean).join(" "), row: row(invoice) }))} />
           ) : null}
         </>
       )}

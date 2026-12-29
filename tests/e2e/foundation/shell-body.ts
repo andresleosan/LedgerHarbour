@@ -182,7 +182,7 @@ export function registerShellGate(viewport: GateViewport) {
             const dialog = page.getByRole("dialog");
             await expect(dialog).toBeVisible();
             await expect(dialog.locator(".business-switcher")).toHaveCount(trigger === more ? 0 : 1);
-            await expect(dialog.locator(".shell-nav-list")).toHaveCount(trigger === more ? 4 : 0);
+            await expect(dialog.locator(".shell-nav-list")).toHaveCount(trigger === more ? 2 : 0);
             expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
             await page.keyboard.press("Escape");
             await expect(dialog).toBeHidden();
@@ -245,8 +245,8 @@ export function registerShellGate(viewport: GateViewport) {
         await page.goto(`/portfolio?locale=${locale}`, { timeout: 90_000 });
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
         const other = es ? "en" : "es";
-        if (mobile) await page.getByRole("button", { name: es ? "Más" : "More" }).click();
-        else await page.locator(".shell-account-menu summary").click();
+        // With no business open there is no bar: the account menu is in the header at every width.
+        await (await hydrated(page.locator(".shell-account-menu summary"))).click();
         await page.locator(`.language-switcher a[lang="${other}"]:visible`).first().click();
         await expect(page).toHaveURL(new RegExp(`locale=${other}`));
         await expect(page.locator("html")).toHaveAttribute("lang", other);
@@ -286,14 +286,15 @@ export function registerShellGate(viewport: GateViewport) {
       await context.close();
     });
 
-    test("toast: shown above the bar, dismissed by keyboard", async ({ browserWithDiagnostics: browser }) => {
+    test("toast: shown inside the screen, dismissed by keyboard", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await kit(browser);
       await page.getByRole("button", { name: "Show a toast" }).click();
       await expectToast(page, "Sample saved.");
       if (mobile) {
         const toast = (await page.locator(".lh-toast").first().boundingBox())!;
-        const bar = (await page.locator(".shell-tabbar").boundingBox())!;
-        expect(toast.y + toast.height).toBeLessThanOrEqual(bar.y);
+        // This page has no business, so no bar: the toast stays inside the screen.
+        await expect(page.locator(".shell-tabbar")).toHaveCount(0);
+        expect(toast.y + toast.height).toBeLessThanOrEqual(height);
       }
       await page.locator(".lh-toast-dismiss").first().focus();
       await page.keyboard.press("Enter");

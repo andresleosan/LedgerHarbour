@@ -1,12 +1,19 @@
 import { expect, test } from "../fixtures";
 import { withPlatformAdmin } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
+import { createBusiness } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
 
 
 type E2EMember = { membershipId: string; userId: string; role: string; capabilities: string[] };
+
+/** Opens what a person's row offers behind «⋯». The sheet carries their name. */
+async function openMore(page: import("@playwright/test").Page, email?: string) {
+  await page.getByRole("button", { name: email ? `More actions for ${email}` : /^More actions for/ }).click();
+  return page.getByRole("dialog");
+}
 
 async function readMembers(page: import("@playwright/test").Page, businessId: string): Promise<E2EMember[]> {
   const response = await browserApiRequest(page, `/api/businesses/${businessId}/members/list`);
@@ -18,11 +25,7 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
   await signIn(owner, "task6-owner@example.com");
-  await owner.goto("/onboarding/create-business");
-  await owner.getByLabel("Business name").fill("Task Six Harbour");
-  await owner.getByRole("button", { name: "Submit request" }).click();
-  const businessId = (await owner.getByRole("status").textContent())?.match(/business-[\w-]+/)?.[0];
-  if (!businessId) throw new Error("Business creation did not return an id");
+  const businessId = await createBusiness(owner, "Task Six Harbour");
   await withPlatformAdmin(browser, async (admin) => {
     const approval = await browserApiRequest(admin, `/api/platform/businesses/${businessId}/approve`, {
       method: "POST",
@@ -36,31 +39,34 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   await signIn(member, "task6-member@example.com");
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("Task Six Harbour");
-  await member.getByRole("button", { name: "Search businesses" }).click();
-  await member.getByRole("button", { name: "Request to join" }).click();
+  await member.getByRole("button", { name: "Search", exact: true }).click();
+  await member.getByRole("button", { name: "Ask to join" }).click();
   await expect(member.getByRole("status")).toContainText("Request submitted");
   const secondMemberContext = await browser.newContext();
   const secondMember = await secondMemberContext.newPage();
   await signIn(secondMember, "task6-second-member@example.com");
   await secondMember.goto("/onboarding/join-business");
   await secondMember.getByLabel("Search by business name").fill("Task Six Harbour");
-  await secondMember.getByRole("button", { name: "Search businesses" }).click();
-  await secondMember.getByRole("button", { name: "Request to join" }).click();
+  await secondMember.getByRole("button", { name: "Search", exact: true }).click();
+  await secondMember.getByRole("button", { name: "Ask to join" }).click();
   await expect(secondMember.getByRole("status")).toContainText("Request submitted");
   const thirdMemberContext = await browser.newContext();
   const thirdMember = await thirdMemberContext.newPage();
   await signIn(thirdMember, "task6-third-member@example.com");
   await thirdMember.goto("/onboarding/join-business");
   await thirdMember.getByLabel("Search by business name").fill("Task Six Harbour");
-  await thirdMember.getByRole("button", { name: "Search businesses" }).click();
-  await thirdMember.getByRole("button", { name: "Request to join" }).click();
+  await thirdMember.getByRole("button", { name: "Search", exact: true }).click();
+  await thirdMember.getByRole("button", { name: "Ask to join" }).click();
   await expect(thirdMember.getByRole("status")).toContainText("Request submitted");
   await owner.goto(`/business/${businessId}/members`);
   await owner.getByRole("button", { name: "Approve request" }).first().click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Let them in", exact: true }).click();
   await expect(owner.getByRole("button", { name: "Approve request" })).toHaveCount(2);
   await owner.getByRole("button", { name: "Approve request" }).first().click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Let them in", exact: true }).click();
   await expect(owner.getByRole("button", { name: "Approve request" })).toHaveCount(1);
   await owner.getByRole("button", { name: "Approve request" }).click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Let them in", exact: true }).click();
 
   await owner.goto(`/business/${businessId}/settings/members`);
   await expect(owner.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
@@ -71,15 +77,15 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   const memberCard = owner.getByRole("listitem").filter({ hasText: administrators[0].email });
   const secondMemberCard = owner.getByRole("listitem").filter({ hasText: administrators[1].email });
   const confirmDialog = (name: string) => owner.getByRole("dialog").getByRole("button", { name, exact: true });
-  await memberCard.getByRole("button", { name: "Make manager" }).click();
-  await expect(owner.getByRole("dialog")).toContainText(administrators[0].email);
+  await (await openMore(owner, administrators[0].email)).getByRole("button", { name: "Make manager" }).click();
+  await expect(owner.getByRole("dialog", { name: `Make ${administrators[0].email} a manager?` })).toBeVisible();
   await confirmDialog("Make manager").click();
   await expect(memberCard.getByText("Manager", { exact: true })).toBeVisible();
-  await memberCard.getByRole("button", { name: /^Remove access/ }).click();
-  await expect(owner.getByRole("dialog")).toContainText(administrators[0].email);
+  await (await openMore(owner, administrators[0].email)).getByRole("button", { name: "Remove access" }).click();
+  await expect(owner.getByRole("dialog", { name: `Remove access for ${administrators[0].email}?` })).toBeVisible();
   await confirmDialog("Remove access").click();
   await expect(memberCard).toHaveCount(0);
-  await secondMemberCard.getByRole("button", { name: "Make manager" }).click();
+  await (await openMore(owner, administrators[1].email)).getByRole("button", { name: "Make manager" }).click();
   await confirmDialog("Make manager").click();
   await expect(secondMemberCard.getByText("Manager", { exact: true })).toBeVisible();
   await owner.setViewportSize({ width: 375, height: 812 });
@@ -120,9 +126,11 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
     body: JSON.stringify(secondMemberView),
   }));
   await secondMember.goto(`/business/${businessId}/settings/members`);
-  await expect(secondMember.getByRole("button", { name: /^Transfer ownership/ })).toHaveCount(0);
-  await expect(secondMember.getByRole("button", { name: /^Make manager/ })).toHaveCount(0);
-  await expect(secondMember.getByRole("button", { name: /^Remove access/ })).toHaveCount(1);
+  // Only one person can be acted on, and removing access is all there is to do.
+  await expect(secondMember.getByRole("button", { name: /^More actions for/ })).toHaveCount(1);
+  const offered = (await openMore(secondMember)).locator(".lh-more-list").getByRole("button");
+  await expect(offered).toHaveText(["Remove access"]);
+  await secondMember.keyboard.press("Escape");
   await secondMember.unroute(secondMemberListPattern);
   const generalAdminMembers = await readMembers(secondMember, businessId);
   const ownerMember = generalAdminMembers.find((candidate) => candidate.role === "owner_admin");
@@ -140,8 +148,8 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   });
   expect(blockedGeneralAdminChange.status).toBe(403);
   expect(JSON.parse(blockedGeneralAdminChange.body)).toMatchObject({ error: { code: "INSUFFICIENT_CAPABILITY" } });
-  await secondMember.getByRole("button", { name: /^Remove access/ }).click();
-  await expect(secondMember.getByRole("dialog")).toBeVisible();
+  await (await openMore(secondMember)).getByRole("button", { name: "Remove access" }).click();
+  await expect(secondMember.getByRole("dialog", { name: /^Remove access for/ })).toBeVisible();
   await secondMember.getByRole("dialog").getByRole("button", { name: "Remove access", exact: true }).click();
   await expect(secondMember.getByRole("listitem").filter({ hasText: "Bookkeeper" })).toHaveCount(0);
 
@@ -154,8 +162,8 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
     body: JSON.stringify(transferFixture),
   }));
   await owner.goto(`/business/${businessId}/settings/members`);
-  await expect(owner.getByRole("button", { name: /^Transfer ownership/ })).toHaveCount(1);
-  await owner.getByRole("button", { name: /^Transfer ownership/ }).click();
+  await expect(owner.getByRole("button", { name: /^More actions for/ })).toHaveCount(1);
+  await (await openMore(owner)).getByRole("button", { name: "Transfer ownership" }).click();
   // The dialog shows the business name; Transfer stays disabled until it is typed exactly.
   const transferDialog = owner.getByRole("dialog");
   await expect(transferDialog).toContainText("Task Six Harbour");
@@ -191,11 +199,7 @@ test("inactive business blocks join and review operations and preserves member s
   const ownerContext = await browser.newContext();
   const page = await ownerContext.newPage();
   await signIn(page, "task6-lifecycle@example.com");
-  await page.goto("/onboarding/create-business");
-  await page.getByLabel("Business name").fill("Task Six Lifecycle");
-  await page.getByRole("button", { name: "Submit request" }).click();
-  const businessId = (await page.getByRole("status").textContent())?.match(/business-[\w-]+/)?.[0];
-  if (!businessId) throw new Error("Business creation did not return an id");
+  const businessId = await createBusiness(page, "Task Six Lifecycle");
   await withPlatformAdmin(browser, async (admin) => {
     const approval = await browserApiRequest(admin, `/api/platform/businesses/${businessId}/approve`, {
       method: "POST",
@@ -209,11 +213,12 @@ test("inactive business blocks join and review operations and preserves member s
   await signIn(member, "task6-lifecycle-member@example.com");
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("Task Six Lifecycle");
-  await member.getByRole("button", { name: "Search businesses" }).click();
-  await member.getByRole("button", { name: "Request to join" }).click();
+  await member.getByRole("button", { name: "Search", exact: true }).click();
+  await member.getByRole("button", { name: "Ask to join" }).click();
   await expect(member.getByRole("status")).toContainText("Request submitted");
   await page.goto(`/business/${businessId}/members`);
   await page.getByRole("button", { name: "Approve request" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Let them in", exact: true }).click();
 
   const pendingContext = await browser.newContext();
   const pendingPage = await pendingContext.newPage();

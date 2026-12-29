@@ -1,15 +1,23 @@
-.section { scroll-margin-top: var(--lh-space-4); }
-.packHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--lh-space-3); }
-.packHead > h2 { flex: 1 1 14rem; }
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); max-width: 40rem; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-4); align-items: start; }
 .plainFieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .subrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); padding-block: var(--lh-space-3); border-bottom: 1px solid var(--lh-border); }
 .list { display: grid; gap: var(--lh-space-2); margin: 0; padding: 0 0 var(--lh-space-3); list-style: none; }
-.badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); }
 .totalRow { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
 .quiet { margin: 0; color: var(--lh-ink-muted); }
+.more { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); min-width: 0; padding-bottom: var(--lh-space-3); }
+.more p { margin: 0; }
 
-/* The other periods of a repeated return, a step in from the line they belong to. */
-.others { margin-inline-start: var(--lh-space-4); border-top-style: dashed; }
-.others > summary { font-size: var(--lh-text-sm); color: var(--lh-ink-muted); }
+/* The open sheet: what comes out of it, then its steps. */
+.sheet { scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
+.result { margin: 0; font-size: var(--lh-text-2xl); font-weight: 700; line-height: 1.2; }
+.steps { display: grid; margin: 0; padding: 0; list-style: none; }
+.step { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--lh-space-2) var(--lh-space-3); padding-block: var(--lh-space-3); }
+.step + .step { border-top: 1px solid var(--lh-border); }
+.step h3 { margin: 0; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.75rem; }
+.mark { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border: 1px solid var(--lh-border-control); border-radius: 50%; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
+.step[data-state="now"] .mark { border-color: var(--lh-brand); background: var(--lh-brand); color: var(--lh-surface); }
+.step[data-state="done"] .mark { border-color: var(--lh-brand); color: var(--lh-brand); }
+.step[data-state="later"] h3 { color: var(--lh-ink-muted); font-weight: 400; }
+.stepBody { display: grid; grid-column: 2; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); min-width: 0; }
+.stepBody p { margin: 0; }

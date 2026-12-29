@@ -71,7 +71,6 @@
     "title": "Facturas",
     "owedTotal": "Te deben en total: {amount}",
     "emptyTitle": "Todavía no hay facturas",
-    "empty": "Crea la primera aquí arriba y la verás en esta lista.",
     "tableCaption": "Facturas y notas de crédito",
     "columns": { "number": "Número", "customer": "Cliente", "date": "Fecha", "due": "Vence", "total": "Total", "owed": "Pendiente", "status": "Estado", "actions": "Acciones" },
     "creditNote": "Nota de crédito",
@@ -93,7 +92,6 @@
     "beforeGst": "Total sin GST: {amount}",
     "gstNote": "Si tu negocio está registrado para el GST, se añade solo. Verás la cifra exacta cuando se cree la factura.",
     "create": "Crear factura",
-    "created": "Factura {number} creada para {customer}: {net} sin GST, {gst} de GST, {total} en total.",
     "validation": {
       "gstNumber": "Escribe tu número de GST: la factura lo necesita.",
       "customer": "Escribe el nombre del cliente.",
@@ -101,36 +99,34 @@
       "dueDate": "La fecha de vencimiento no puede ser anterior a la de la factura.",
       "description": "Describe para qué es esta línea.",
       "amount": "Escribe un importe mayor que cero, por ejemplo 120.50."
-    }
+    },
+    "overduePart": "{amount} ya vencidos",
+    "noDueDate": "Sin fecha de pago",
+    "days14": "14 días",
+    "days30": "30 días",
+    "dueSame": "{n} días, como en tu última factura. Cámbialo si acordaste otra fecha.",
+    "dueWhy": "Sin fecha no podemos avisarte cuando se retrase.",
+    "createFor": "Crear factura por {amount}",
+    "issueNote": "Llevará su propio número. Para corregirla después haría falta una nota de crédito.",
+    "search": "Busca por cliente, número o importe"
   },
   "takings": {
-    "steps": [
-      {"title": "¿Cuánto entró y cómo?", "hint": "Una fila por cada forma de pago: tarjeta, efectivo, transferencia."},
-      {"title": "¿Por qué concepto?", "hint": "Casi siempre son ventas."},
-      {"title": "¿Dónde va el efectivo?", "hint": ""}
-    ],
     "title": "Cobros en caja",
     "intro": "Lo que cobras en caja, con tarjeta o por transferencia. Un día o una semana cada vez.",
     "emptyTitle": "Todavía no hay cobros",
-    "empty": "Todavía no hay cobros anotados.",
-    "tableCaption": "Cobros anotados",
-    "columns": { "date": "Fecha", "method": "Pagado con", "kind": "Tipo", "amount": "Importe, GST incluido", "gst": "GST incluido", "status": "Estado", "actions": "Acciones" },
     "methods": { "cash": "Efectivo", "card": "Tarjeta", "transfer": "Transferencia bancaria", "other": "Otro" },
     "kinds": { "sales": "Ventas", "service_charge": "Cargo por servicio", "tip": "Propinas", "deposit": "Depósitos" },
     "cancelled": "Anulado",
-    "recorded": "Registrado",
     "serviceChargeLine": "Cargo por servicio: {compulsory}. Entrega al personal: {how}",
     "compulsory": "obligatorio",
     "optional": "voluntario",
     "formTitle": "Anotar cobros",
     "date": "Fecha de los cobros",
-    "rowsLegend": "Cobros de esa fecha",
     "rowLabel": "Fila {n}",
     "method": "Pagado con",
     "kind": "Tipo",
     "amount": "Importe cobrado, con GST incluido",
     "note": "Nota (opcional)",
-    "addRow": "Añadir otra fila",
     "removeRow": "Quitar la fila {n}",
     "tipHint": "Las propinas se llevan aparte de tus ventas, y la app no les añade GST.",
     "serviceChargeCompulsory": "¿Es obligatorio el cargo por servicio?",
@@ -145,7 +141,7 @@
     "noCashAccount": "Todavía no tienes una cuenta de efectivo.",
     "noCashAccountLink": "Añade una en tus cuentas de dinero",
     "noIncomeHeading": "Todavía no hay una categoría de ingresos que puedas usar.",
-    "noIncomeHeadingLink": "Revisa los ajustes del libro",
+    "noIncomeHeadingLink": "Ver tus categorías",
     "save": "Anotar cobros",
     "savedDetail": "Cobros del {date} anotados: {amount}.",
     "cancel": "Anular cobros",
@@ -159,8 +155,20 @@
       "compulsory": "Indica si el cargo por servicio es obligatorio.",
       "passed": "Indica cómo se entrega el cargo por servicio al personal.",
       "cashAccount": "Elige la cuenta de efectivo.",
-      "cashHeading": "Elige la categoría donde archivar el efectivo."
-    }
+      "cashHeading": "Elige la categoría donde archivar el efectivo.",
+      "none": "Escribe lo que cobraste con tarjeta o en efectivo."
+    },
+    "card": "Tarjeta, con GST",
+    "cash": "Efectivo, con GST",
+    "addOther": "Añadir propinas, un depósito u otra forma de pago",
+    "cashGoes": "El efectivo va a {account}, archivado en {category}.",
+    "change": "Cambiar",
+    "addNote": "Añadir una nota",
+    "alreadyThatDay": "Ya anotaste {amount} de ese día. Esto se sumará.",
+    "notInvoices": "No incluyas lo cobrado de facturas que enviaste: esas ventas ya están contadas.",
+    "seeUnpaid": "Ver facturas sin cobrar",
+    "saveAmount": "Anotar {amount}",
+    "gstIn": "GST incluido {amount}"
   },
   "payouts": {
     "steps": [
@@ -168,18 +176,16 @@
       {"title": "¿Qué descontó el proveedor?", "hint": "Lo que quede tiene que coincidir con la línea de tu extracto bancario."}
     ],
     "title": "Pagos de tarjeta",
-    "intro": "Lo que tu proveedor de tarjetas ingresa en tu banco, ya sin comisiones ni reembolsos.",
+    "intro": "Los cobros son lo que pagaron tus clientes. Un pago de tarjeta es lo que te envió la empresa de tarjetas, ya sin su comisión.",
     "emptyTitle": "Todavía no hay pagos de tarjeta",
-    "empty": "Todavía no hay pagos anotados.",
     "tableCaption": "Pagos anotados",
-    "columns": { "date": "Fecha", "provider": "Proveedor de tarjetas", "reference": "Referencia", "gross": "Cobros con tarjeta incluidos", "fees": "Comisiones", "refunds": "Reembolsos", "payout": "Te ingresan", "status": "Estado", "actions": "Acciones" },
+    "columns": { "reference": "Referencia", "gross": "Ventas con tarjeta sin descontar comisiones", "fees": "Comisiones", "refunds": "Reembolsos", "payout": "Te ingresan" },
     "cancelled": "Anulado",
-    "recorded": "Registrado",
     "formTitle": "Anotar un pago",
     "date": "Fecha del pago",
     "provider": "Proveedor de tarjetas",
     "reference": "Referencia (opcional)",
-    "gross": "Cobros con tarjeta incluidos",
+    "gross": "Ventas con tarjeta sin descontar comisiones",
     "fees": "Comisiones descontadas",
     "refunds": "Reembolsos",
     "payoutPreview": "Deberías recibir: {amount}",
@@ -247,31 +253,33 @@
     "paid": "Pagado hasta ahora",
     "owed": "Pendiente de cobro",
     "paymentStatus": "Pago",
-    "howPaid": "Una factura pasa a pagada cuando casas el cobro con ella en Banco › Cuentas y extractos.",
-    "howPaidLink": "Abrir Cuentas y extractos",
     "openPdf": "Abrir el PDF",
     "writtenOffNote": "Dada de baja el {date}. Perdido sin GST: {net}. GST en espera: {gst}.",
     "reliefDoneNote": "Alivio de GST aceptado el {date}.",
-    "actionsTitle": "Qué puedes hacer",
+    "actionsTitle": "¿Algo va mal con esta factura?",
     "noActions": "No queda nada más por hacer con este documento.",
     "credit": {
       "question": "Hay que devolver dinero o hacer un descuento al cliente",
-      "hint": "Una nota de crédito descuenta dinero de esta factura, por ejemplo por un reembolso o un error. Deja el importe vacío para descontar todo lo que queda en ella.",
+      "hint": "Una nota de crédito descuenta dinero de esta factura, por ejemplo por un reembolso o un error.",
       "date": "Fecha de la nota de crédito",
-      "amount": "Importe a descontar, con GST incluido (opcional)",
+      "amount": "Importe a descontar, con GST incluido",
       "reason": "Motivo (opcional)",
       "submit": "Emitir nota de crédito",
-      "done": "Nota de crédito {number} emitida por {amount}.", "confirmTitle": "¿Emitir una nota de crédito por {amount}, todo lo que queda de {number}?", "confirm": "Dejaste el importe vacío, así que descuenta la factura entera.",
-      "invalidAmount": "Escribe un importe mayor que cero, como 25.00, o déjalo vacío."
+      "done": "Nota de crédito {number} emitida por {amount}.", "confirmTitle": "¿Emitir una nota de crédito por {amount}, todo lo que queda de {number}?", "confirm": "Descuenta la factura entera.",
+      "invalidAmount": "Escribe un importe mayor que cero, como 25.00.",
+      "howMuch": "¿Cuánto descuentas?",
+      "all": "Todo ({amount})",
+      "part": "Una parte"
     },
     "void": {
       "question": "La envié por error",
       "hint": "Anular lo revierte como si nunca se hubiera enviado. Solo es posible mientras no haya nada pagado ni descontado.",
       "date": "Fecha de la anulación",
-      "submit": "Anularla",
+      "submit": "Anular factura",
       "confirmTitle": "¿Anular {number}?",
       "confirm": "La app la revierte como si nunca se hubiera enviado. No se puede deshacer.",
-      "done": "{number} anulada."
+      "done": "{number} anulada.",
+      "submitNote": "Anular nota de crédito"
     },
     "writeOff": {
       "question": "El cliente no va a pagar",
@@ -280,7 +288,8 @@
       "submit": "Dar de baja {amount}",
       "confirmTitle": "¿Dar de baja {amount} pendientes de {number}?",
       "confirm": "La parte sin GST pasa a ser una pérdida del negocio. No se puede deshacer.",
-      "done": "{number} dada de baja."
+      "done": "{number} dada de baja.",
+      "checkFirst": "Mira antes las líneas del banco: el cobro puede estar esperando ahí."
     },
     "relief": {
       "question": "Recuperar el GST de esta factura dada de baja",
@@ -289,6 +298,18 @@
       "submit": "Aceptar alivio de GST",
       "done": "Alivio de GST aceptado."
     },
-    "validation": { "date": "Elige una fecha." }
+    "validation": { "date": "Elige una fecha." },
+    "actionsTitleNote": "¿Algo va mal con esta nota de crédito?",
+    "ready": "La factura {number} está lista. No la enviamos por ti: envíale el PDF a {customer}.",
+    "owedNow": "Te deben {amount}",
+    "noDueDate": "Sin fecha de pago",
+    "sharePdf": "Compartir el PDF",
+    "paidQuestion": "¿Te ha pagado {customer}?",
+    "paidBankLead": "En el banco:",
+    "paidBank": "importa el extracto y, cuando el cobro salga en Por revisar, elige esta factura.",
+    "importStatement": "Importar extracto",
+    "toReview": "Ver las líneas del banco",
+    "paidCashLead": "En efectivo:",
+    "paidCash": "ingrésalo en el banco y elige esta factura cuando llegue esa línea. No lo anotes como cobro de caja ni como dinero que entró: la venta contaría dos veces."
   }
 }

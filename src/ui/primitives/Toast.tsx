@@ -13,6 +13,8 @@ const TOAST_MS = 6000;
 /** One with something to press waits longer. */
 const ACTION_MS = 12_000;
 const MAX_TOASTS = 3;
+/** On a phone they would pile up over the next button: the new one takes the place of the last. */
+const PHONE = "(max-width: 899.98px)";
 const ToastContext = createContext<ToastApi | null>(null);
 
 /** `toast.show({ message })`. Success after an action is a toast; errors never are. */
@@ -53,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: number) => setItems((current) => current.filter((item) => item.id !== id)), []);
   const show = useCallback((input: ToastInput) => {
     const id = nextId.current++;
-    setItems((current) => [...current, { ...input, id }].slice(-MAX_TOASTS));
+    setItems((current) => [...current, { ...input, id }].slice(window.matchMedia?.(PHONE).matches ? -1 : -MAX_TOASTS));
   }, []);
   const api = useMemo<ToastApi>(() => ({ show }), [show]);
   return (

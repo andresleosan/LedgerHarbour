@@ -1,17 +1,14 @@
-import Link from "next/link";
-
 import { readOnce } from "@/db/read-once";
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { getCurrentIdentity } from "@/modules/auth/session";
-import { ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
-import { RowChevron } from "@/ui/RowChevron";
+import { ButtonLink, EmptyState, Notice, PageHeader, Row, SearchableRows } from "@/ui/primitives";
 
-import styles from "../_money/money.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
 import rowStyles from "../invoices/_components/invoice-rows.module.css";
 import ContactMerge from "./ContactMerge";
 import { loadSuppliers } from "./load-suppliers";
-import { supplierLine } from "./supplier-line";
+import { likelyTwins } from "./likely-twins";
+import { supplierDetail, supplierOwed } from "./supplier-line";
 
 async function drawContactsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
@@ -22,9 +19,10 @@ async function drawContactsPage({ params, searchParams }: { params: Promise<{ bu
   const canEdit = await viewerCanEdit(businessId);
   const loaded = identity ? await loadSuppliers(businessId, identity) : [];
   const suppliers = loaded ?? [];
+  const twins = canEdit ? likelyTwins(suppliers.map(({ contact, invoices }) => ({ id: contact.id, name: contact.name, invoices: invoices.length }))) : undefined;
 
   return (
-    <div className={styles.page}>
+    <div className="lh-page">
       <PageHeader title={copy.contacts.title} />
       {loaded === null ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/contacts?${query}`}>{copy.contacts.tryAgain}</ButtonLink>}>{copy.contacts.loadError}</Notice>
@@ -32,16 +30,18 @@ async function drawContactsPage({ params, searchParams }: { params: Promise<{ bu
         <EmptyState title={copy.contacts.emptyTitle} body={copy.contacts.emptyBody} action={canEdit ? <ButtonLink variant="primary" href={`/business/${businessId}/upload?${query}`}>{copy.contacts.upload}</ButtonLink> : undefined} />
       ) : (
         <>
-          <SearchableRows className={rowStyles.list} label={copy.contacts.title} searchLabel={copy.contacts.search} rows={suppliers.map((supplier) => ({ id: supplier.contact.id, text: `${supplier.contact.name} ${supplierLine(supplier, locale)}`, row: (
-              <li className={rowStyles.row} key={supplier.contact.id} data-testid="supplier-row">
-                <div className={rowStyles.main}>
-                  <Link className={rowStyles.name} href={`/business/${businessId}/contacts/${encodeURIComponent(supplier.contact.id)}?${query}`}>{supplier.contact.name}</Link>
-                  <p className={rowStyles.meta}>{supplierLine(supplier, locale)}</p>
-                </div>
-                <RowChevron />
-              </li>
-            ) }))} />
-          {canEdit && suppliers.length > 1 && <ContactMerge businessId={businessId} contacts={suppliers.map(({ contact }) => ({ id: contact.id, name: contact.name }))} copy={copy.contacts} />}
+          <SearchableRows
+            label={copy.contacts.title} searchLabel={copy.contacts.search}
+            rows={[...suppliers].sort((left, right) => left.contact.name.localeCompare(right.contact.name, locale)).map((supplier) => ({
+              id: supplier.contact.id, text: `${supplier.contact.name} ${supplierDetail(supplier, locale)}`, row: (
+                <Row
+                  key={supplier.contact.id} testId="supplier-row" title={supplier.contact.name} detail={supplierDetail(supplier, locale)} href={`/business/${businessId}/contacts/${encodeURIComponent(supplier.contact.id)}?${query}`}
+                  amount={supplierOwed(supplier) ? <>{supplierOwed(supplier)}<span className={rowStyles.word}> {copy.contacts.toPayWord}</span></> : undefined}
+                />
+              ),
+            }))}
+          />
+          {canEdit && suppliers.length > 1 && <ContactMerge key={twins ? `${twins.fromId} ${twins.intoId}` : "none"} suggested={twins} businessId={businessId} contacts={suppliers.map(({ contact }) => ({ id: contact.id, name: contact.name }))} copy={copy.contacts} />}
         </>
       )}
     </div>

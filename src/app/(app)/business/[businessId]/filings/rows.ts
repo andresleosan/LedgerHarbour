@@ -1,62 +1,15 @@
-import type { FilingRow } from "@/modules/filings/service";
+import type { TaxDate, TaxDates } from "@/modules/filings/tax-dates";
 
-export type Bucket = "inProgress" | "overdue" | "soon" | "later" | "done";
-export type StatusTone = "positive" | "negative" | "warning" | "neutral";
+export { groupByKind, standingRecord } from "@/modules/filings/tax-dates";
+
 export type PeriodParts =
   | { kind: "range"; from: string; to: string }
   | { kind: "month"; month: string }
   | { kind: "quarter"; year: string; quarter: string }
   | { kind: "plain"; text: string };
 
-const SOON_DAYS = 60;
-const DAY_MS = 86_400_000;
-
-/** The status decides: a step back below filed keeps the filing date, and the return is due again. */
-function isDone(row: FilingRow): boolean {
-  return row.obligationStatus === "filed" || row.obligationStatus === "paid";
-}
-
-/** The filing and payment dates the status still stands behind: a step back keeps the dates, not the record. */
-export function standingRecord(obligation: { status: string; filedOn: string | null; paidOn: string | null }): { filedOn: string | null; paidOn: string | null } {
-  return {
-    filedOn: obligation.status === "filed" || obligation.status === "paid" ? obligation.filedOn : null,
-    paidOn: obligation.status === "paid" ? obligation.paidOn : null,
-  };
-}
-
-function dayNumber(isoDate: string): number {
-  return Math.floor(Date.parse(`${isoDate.slice(0, 10)}T00:00:00Z`) / DAY_MS);
-}
-
-/** Which group of "What is due" a row belongs to. `today` is YYYY-MM-DD. The first match wins. */
-export function bucketOf(row: FilingRow, today: string): Bucket {
-  if (isDone(row)) return "done";
-  if (row.pack) return "inProgress";
-  if (row.dueDate < today) return "overdue";
-  if (dayNumber(row.dueDate) - dayNumber(today) <= SOON_DAYS) return "soon";
-  return "later";
-}
-
-/** By due date, then kind, then period. Returns a new list. */
-export function sortRows(rows: FilingRow[]): FilingRow[] {
-  return [...rows].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.kind.localeCompare(b.kind) || a.periodKey.localeCompare(b.periodKey));
-}
-
-/** One status per row: `key` is a path in the filings messages (`status.draft`, `obligation.filed`, `rows.notPrepared`). */
-export function statusOf(row: FilingRow): { key: string; tone: StatusTone } {
-  if (isDone(row)) {
-    return { key: `obligation.${row.obligationStatus}`, tone: "positive" };
-  }
-  if (row.pack?.status === "invalid") return { key: "status.invalid", tone: "negative" };
-  if (row.pack?.status === "approved") return { key: "status.approved", tone: "positive" };
-  if (row.pack?.status === "draft") return { key: "status.draft", tone: "warning" };
-  if (row.obligationStatus === "books_incomplete") return { key: "obligation.books_incomplete", tone: "warning" };
-  if (row.obligationStatus === "ready_to_review") return { key: "obligation.ready_to_review", tone: "neutral" };
-  return { key: "rows.notPrepared", tone: "neutral" };
-}
-
 /** The period of a row as parts the page formats in the owner's language: never a raw key such as 2026-Q1. */
-export function periodParts(row: Pick<FilingRow, "periodKey" | "periodStart" | "periodEnd">): PeriodParts {
+export function periodParts(row: { periodKey: string; periodStart: string | null; periodEnd: string | null }): PeriodParts {
   const { periodKey, periodStart, periodEnd } = row;
   if (periodStart && periodEnd) {
     if (periodStart.slice(0, 7) === periodEnd.slice(0, 7)) return { kind: "month", month: periodStart.slice(0, 7) };
@@ -68,16 +21,42 @@ export function periodParts(row: Pick<FilingRow, "periodKey" | "periodStart" | "
   return { kind: "plain", text: periodKey };
 }
 
-/** One line of a list: a single return, or the same return repeated for several periods, the oldest first. */
-export interface FilingGroup { kind: FilingRow["kind"]; rows: FilingRow[] }
+/** Every date, whichever list it is in. */
+export const allDates = (dates: TaxDates): TaxDate[] => [...dates.overdue, ...dates.next, ...dates.before, ...dates.done];
 
-/** Puts the periods of a repeated return under one line, where its oldest one was. `rows` comes sorted by due date. */
-export function groupByKind(rows: FilingRow[]): FilingGroup[] {
-  const groups = new Map<string, FilingGroup>();
-  for (const row of rows) {
-    const group = groups.get(row.kind);
-    if (group) group.rows.push(row);
-    else groups.set(row.kind, { kind: row.kind, rows: [row] });
-  }
-  return [...groups.values()];
+/** The three tax payments of a year share a sheet, so each adds which one it is. */
+export function rowTestId(row: TaxDate): string {
+  if (!row.sheet) return `filing-row-${row.kind}-${row.periodKey}`;
+  const payment = row.kind === "personal_tax_payment" ? `-${row.periodKey.split("-")[1]}` : "";
+  return `filing-row-${row.sheet.kind}-${row.sheet.periodKey}${payment}`;
+}
+
+const FIX_PAGES: ReadonlyArray<[RegExp, string]> = [
+  [/waiting for a (code|category)/i, "/movements/review"],
+  [/reconciled|statement|balances/i, "/bank"],
+  [/business details/i, "/profile"],
+  [/payroll/i, "/payroll"],
+  [/Year-end question|taxable profit/i, "/year-end"],
+];
+
+const sentences = (text: string) => text.split(/(?<=\.)\s+/).map((sentence) => sentence.trim()).filter(Boolean);
+
+export interface Blocker { text: string; /** The page that settles it. */ page: string | null; /** Settled in the forms of the sheet itself. */ form: boolean; /** Money with no category: why, and where it is settled, is asked for apart. */ unsorted: boolean }
+
+/** What a sheet still needs, a line each. The page is known by the English words; the Spanish ones are matched by position. */
+export function blockersOf(en: string, shown: string): Blocker[] {
+  const english = sentences(en);
+  const lines = sentences(shown);
+  const matched = lines.length === english.length;
+  const blockers: Blocker[] = [];
+  lines.forEach((text, index) => {
+    const source = matched ? english[index] : "";
+    // "Enter them again." says how to settle the sentence before it: the same line.
+    const last = blockers[blockers.length - 1];
+    if (last?.form && /^(Enter (them|it|each owner|the registered)|Correct or remove)\b/.test(source)) { last.text += ` ${text}`; return; }
+    const page = FIX_PAGES.find(([words]) => words.test(source))?.[1] ?? null;
+    const unsorted = /has no category/i.test(source);
+    blockers.push({ text, page, form: matched && page === null && !unsorted && !/books right/i.test(source), unsorted });
+  });
+  return blockers;
 }

@@ -12,14 +12,14 @@ for (const viewport of VIEWPORTS) {
 
     await page.goto(`/business/${businessId}?locale=en`);
     await expect(page.getByTestId("bank-balance")).toBeVisible(firstCompile);
-    await expect(page.getByTestId("profit")).toContainText(/Profit this year|Loss this year/);
+    await expect(page.getByTestId("profit")).toContainText(/Profit this year|Loss this year|Result so far Incomplete|Result so farIncomplete/);
     await expect(page.getByTestId("next-obligations").getByRole("listitem").first()).toBeVisible();
     const setAside = page.getByTestId("set-aside");
     await expect(setAside).toContainText("Estimate");
     await page.getByText("Where these figures come from").click();
     await expect(page.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
     await expect(page.getByTestId("figures-explained")).toContainText("Left out");
-    await expect(page.getByTestId("attention")).toContainText(/to review|All up to date/);
+    await expect(page.getByTestId("attention")).toContainText(/(things?|something) to review|One question about your earlier returns/);
     await expect(page.getByRole("main")).not.toContainText(BANNED);
     await expectNoHorizontalOverflow(page, viewport.name);
 

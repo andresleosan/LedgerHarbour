@@ -4,6 +4,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { ceiling, upTo } from "../helpers/ceilings";
+import { openLine } from "../helpers/bank-lines";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -55,12 +56,12 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   // The owner says what it is; the AI proposes; nothing is filed until Confirmar.
   const fee = list.getByRole("listitem").filter({ hasText: "TPV 4471 COMISION MANTENIMIENTO" });
   await expect(page.getByLabel("¿Qué es?")).toHaveCount(0);
-  await fee.getByRole("button", { name: /^Elegir/ }).click();
+  await openLine(fee);
   await fee.getByLabel("¿Qué es?").fill("comisiones");
   await fee.getByRole("button", { name: /^Proponer dónde va/ }).click();
   await expect(fee.getByTestId("review-proposal")).toContainText("Comisiones y gastos del banco", firstCompile);
   // The rule it would keep is shown before Confirmar.
-  await expect(fee).toContainText("Al confirmar se guarda una regla: las próximas que contengan «MANTENIMIENTO» irán a Comisiones y gastos del banco.");
+  await expect(fee).toContainText("Las próximas que contengan «MANTENIMIENTO» también irán a Comisiones y gastos del banco.");
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await fee.getByRole("button", { name: /^Confirmar/ }).click();
   // The line stays where it was with the way back; undoing it takes back the rule too, and the line waits again.
@@ -74,7 +75,7 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   await expect(page.getByRole("region", { name: "Líneas por revisar (2)" })).toBeVisible();
   expect(await ruleStates()).toEqual([false]);
   // Said again, it is filed again and keeps its rule.
-  await fee.getByRole("button", { name: /^Elegir/ }).click();
+  await openLine(fee);
   await fee.getByLabel("¿Qué es?").fill("comisiones");
   await fee.getByRole("button", { name: /^Proponer dónde va/ }).click();
   await fee.getByTestId("review-proposal").getByRole("button", { name: /^Confirmar/ }).click();
@@ -97,7 +98,7 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
 
   // By hand, without the AI: money the owner took out.
   const coffee = page.getByRole("region", { name: "Líneas por revisar (2)" }).getByRole("listitem").filter({ hasText: "Coffee Co" });
-  await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await openLine(coffee);
   await coffee.getByRole("button", { name: /^Es personal/ }).click();
   await expect(page.getByTestId("review-filed").filter({ hasText: "Coffee Co" })).toContainText("Dinero que sacas para ti", firstCompile);
   await expect(page.getByRole("region", { name: "Líneas por revisar (1)" }).getByTestId("review-line")).toHaveCount(1, firstCompile);
@@ -128,18 +129,20 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
   const line = page.getByRole("region", { name: "Líneas por revisar (1)" }).getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
   await expect(line).toBeVisible(firstCompile);
-  const fileAsTransfer = async () => {
-    await line.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  const fileAsTransfer = async (first: boolean) => {
+    await openLine(line);
     await line.getByRole("button", { name: /^Es un traspaso/ }).click();
-    // With something missing the button says what, instead of being off.
-    await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
-    await expect(line.getByLabel("¿A qué cuenta?")).toHaveAttribute("aria-invalid", "true");
-    await line.getByLabel("¿A qué cuenta?").selectOption({ label: "Caja" });
+    // The only other account arrives chosen; with something missing the button says what, instead of being off.
+    await expect(line.getByLabel("¿A qué cuenta?").locator("option:checked")).toHaveText("Caja");
+    if (first) {
+      await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
+      await expect(line.getByLabel("Categoría del traspaso")).toHaveAttribute("aria-invalid", "true");
+    }
     await line.getByLabel("Categoría del traspaso").selectOption({ label: "Comisiones y gastos del banco" });
     await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
     await expectToast(page, "Colocada.");
   };
-  await fileAsTransfer();
+  await fileAsTransfer(true);
   await expect(page.getByText("Colocada como traspaso con Caja.")).toBeVisible(firstCompile);
   await expect(page.getByRole("region", { name: "Líneas por revisar (0)" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -151,7 +154,7 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
   await expect(line).toBeVisible(firstCompile);
 
   // Filed again, Movements shows both sides with undo only, and undoing there removes the till's side.
-  await fileAsTransfer();
+  await fileAsTransfer(false);
   await page.goto(`/business/${businessId}/movements?locale=es`);
   const rows = page.getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
   await expect(rows).toHaveCount(2, firstCompile);
@@ -191,13 +194,7 @@ test("«Confirmar N seguras» takes only the answers something backs and names e
   const rows = page.getByTestId("review-line");
   await expect(rows).toHaveCount(3, firstCompile);
   await page.getByRole("button", { name: "Confirmar 2 seguras" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("¿Confirmar 2 líneas?");
-  await expect(dialog.getByRole("listitem")).toHaveCount(2);
-  await expect(dialog).toContainText("Quay Cafe");
-  await expect(dialog).toContainText("Harbour Fuel");
-  await expect(dialog).not.toContainText("Nobody Knows");
-  await dialog.getByRole("button", { name: "Confirmar 2 seguras" }).click();
+  // It does not ask first: both can be undone. The one nobody has seen is not among them.
   const notice = page.getByRole("status").filter({ hasText: "2 confirmadas" });
   await expect(notice).toBeVisible(firstCompile);
   await expect(rows).toHaveCount(1);
@@ -205,17 +202,17 @@ test("«Confirmar N seguras» takes only the answers something backs and names e
   await notice.getByRole("button", { name: /^Deshacer/ }).click();
   await expect(rows).toHaveCount(3, firstCompile);
   await page.getByRole("button", { name: "Confirmar 2 seguras" }).click();
-  await dialog.getByRole("button", { name: "Confirmar 2 seguras" }).click();
   await expect(rows).toHaveCount(1, firstCompile);
+  await expect(rows).toContainText("Nobody Knows");
   // With no proposal the whole row opens the choice, and there is nothing to confirm in it.
   await expect(rows.getByRole("button")).toHaveCount(1);
-  await rows.getByRole("button", { name: /^Elegir/ }).click();
+  await openLine(rows);
   await expect(rows.getByLabel("¿Qué es?")).toBeVisible();
 
   // Filed, it stays a while; with the keyboard on «Deshacer» it does not leave, and once nobody is on it, it does.
   await page.clock.install();
   await rows.getByLabel("¿Qué es?").fill("Comisiones");
-  await rows.getByRole("button", { name: fees.displayName, exact: true }).click();
+  await rows.getByRole("group", { name: "Categorías", exact: true }).getByRole("button", { name: fees.displayName, exact: true }).click();
   const filed = page.getByTestId("review-filed");
   await filed.getByRole("button", { name: /^Deshacer/ }).focus(firstCompile);
   await page.clock.runFor(60_000);
@@ -241,9 +238,9 @@ test("undoing a tap never brings back a rule the owner had taken away", async ({
   await expect(rows).toHaveCount(2, firstCompile);
   const file = async (narrative: string) => {
     const row = rows.filter({ hasText: narrative });
-    await row.getByRole("button", { name: /^Elegir/ }).click();
+    await openLine(row);
     await row.getByLabel("¿Qué es?").fill("Comisiones");
-    await row.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
+    await row.getByRole("group", { name: "Categorías", exact: true }).getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
     await expect(page.getByTestId("review-filed").filter({ hasText: narrative })).toBeVisible(firstCompile);
   };
   const rules = async () => Object.fromEntries((await api<{ descriptionContains: string; isActive: boolean }[]>(page, `${base}/bank/rules`, "GET", undefined)).map((rule) => [rule.descriptionContains.toUpperCase(), rule.isActive]));
@@ -280,7 +277,7 @@ test("several equal lines answered together that fail half-way: what was filed c
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
   const row = page.getByTestId("review-line");
   await expect(row).toHaveCount(1, firstCompile);
-  await row.getByRole("button", { name: /^Elegir/ }).click();
+  await openLine(row);
   await row.getByRole("button", { name: /^Es personal/ }).click();
   const filed = page.getByTestId("review-filed");
   await expect(filed).toContainText("Dinero que sacas para ti", firstCompile);
@@ -312,7 +309,7 @@ test("GST and a loan received are in the list of choices, one tap and one name a
   await expect(page.getByTestId("review-filed").filter({ hasText: "REVENUE JERSEY GST" })).toContainText("Pago o devolución de GST");
 
   // Anything else has it in the list only, never as a button of its own.
-  await row("PAGO 7781").getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await openLine(row("PAGO 7781"));
   await expect(row("PAGO 7781").getByRole("button", { name: "Pago o devolución de GST" })).toHaveCount(0);
   await row("PAGO 7781").getByRole("button", { name: /^Ver todas las categorías/ }).click();
   await expect(row("PAGO 7781").getByRole("button", { name: "Préstamo recibido" })).toHaveCount(0);
@@ -321,7 +318,7 @@ test("GST and a loan received are in the list of choices, one tap and one name a
   await filed.getByRole("button", { name: /^Deshacer/ }).click();
   await expect(row("PAGO 7781")).toBeVisible();
 
-  await row("HARBOUR FINANCE").getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await openLine(row("HARBOUR FINANCE"));
   await row("HARBOUR FINANCE").getByLabel("¿Qué es?").fill("prestamo");
   await row("HARBOUR FINANCE").getByRole("button", { name: "Préstamo recibido" }).click();
   await expect(row("HARBOUR FINANCE").getByLabel("¿Quién lo presta?")).toHaveValue("HARBOUR FINANCE");
@@ -353,7 +350,7 @@ test("a customer who paid too much: the row is about what is left, and only offe
   await expect(row.getByTestId("review-rest")).toHaveText("falta este resto de £75.00", firstCompile);
   await expect(row).toContainText("£25.00");
   await expectNoHorizontalOverflow(page);
-  await row.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await openLine(row);
   await expect(row.getByRole("button", { name: /^Es dinero mío/ })).toHaveCount(0);
   await row.getByRole("button", { name: /^Ver todas las categorías/ }).click();
   await expect(row.getByRole("button", { name: "Préstamo recibido" })).toHaveCount(0);

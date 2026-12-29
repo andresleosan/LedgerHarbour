@@ -1,24 +1,29 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import { parsePounds } from "@/modules/accounting/money";
 import { humanizeServerText } from "@/modules/experience/ui/server-text";
+import { prepareSheet } from "@/modules/filings/mark-done";
+import type { TaxDate, TaxDates } from "@/modules/filings/tax-dates";
+import { BeforeAnswer, markErrorText, MarkDone, taxDateDetail } from "@/modules/filings/ui/TaxDateRows";
 import type { GstReturnView } from "@/modules/gst/gst-service";
 import type { GstAdjustment } from "@/modules/gst/repository";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useSendKey, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Row, Rows, Select, TextInput, useConfirm, useSendKey, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import { useIsWide } from "../_money/useIsWide";
 import compact from "../calendar/compact.module.css";
-import { Fold } from "../calendar/Fold";
+import { Fold, goToSection } from "../calendar/Fold";
+import { useBooksGap } from "../reports/useBooksGap";
 import type { ViewerAccess } from "../sales/access-rules";
 import { fill, todayIso } from "../sales/money-format";
 
-import { pendingSteps } from "./blockers";
+import { pendingSteps, unsortedText, type GstPending } from "./blockers";
 import { FigureLink } from "./FigureLink";
 import styles from "./gst.module.css";
 
@@ -42,7 +47,25 @@ function shiftPeriod(period: Period, direction: -1 | 1): Period {
   return { from: iso(start, 1), to: iso(end, lastDay) };
 }
 
-export default function GstClient({ businessId, access }: { businessId: string; access: ViewerAccess }) {
+const gstReturns = (dates: TaxDates): TaxDate[] => [...dates.overdue, ...dates.next, ...dates.before, ...dates.done].filter((row) => row.kind === "gst_return" && row.periodStart !== null && row.periodEnd !== null);
+const periodOf = (row: TaxDate | undefined): Period | undefined => (row?.periodStart && row.periodEnd ? { from: row.periodStart, to: row.periodEnd } : undefined);
+
+/** The return that needs something: the oldest overdue one, then the first that can be sent, then the one in course. Never one from before the business joined. */
+function returnToShow(dates: TaxDates | null): Period | undefined {
+  if (!dates) return undefined;
+  const gst = (rows: TaxDate[]) => rows.filter((row) => row.kind === "gst_return" && periodOf(row));
+  return periodOf(gst(dates.overdue)[0]
+    ?? gst(dates.next).find((row) => row.readyOn === null)
+    ?? gst([...dates.next, ...dates.done]).find((row) => row.periodStart! <= dates.today && dates.today <= row.periodEnd!));
+}
+
+/** A sentence with one amount in it, which is a component. */
+function around(template: string, amount: ReactNode): ReactNode {
+  const [before, after = ""] = template.split("{amount}");
+  return <>{before}{amount}{after}</>;
+}
+
+export default function GstClient({ businessId, access, dates }: { businessId: string; access: ViewerAccess; /** Null when they could not be read. */ dates: TaxDates | null }) {
   const { locale, searchParams } = useUrlLocale();
   const router = useRouter();
   const pathname = usePathname();
@@ -56,6 +79,10 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const urlFrom = searchParams.get("from");
   const urlTo = searchParams.get("to");
   const urlPeriod: Period | undefined = urlFrom && urlTo && ISO_DAY.test(urlFrom) && ISO_DAY.test(urlTo) ? { from: urlFrom, to: urlTo } : undefined;
+  // Chosen once, before anything is asked for: marking a return as sent must not jump to another.
+  const [start] = useState(() => returnToShow(dates));
+  const wanted = urlPeriod ?? start;
+  const wide = useIsWide();
 
   const [data, setData] = useState<GstReturnView | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -66,6 +93,10 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [loading, setLoading] = useState(true);
   // A 403 on a write: the person may still read the page, but the writing controls go away.
   const [writeForbidden, setWriteForbidden] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareError, setPrepareError] = useState("");
+  /** The return a correction is about: a date's id, or "other" to type its period. Null: the latest one. */
+  const [which, setWhich] = useState<string | null>(null);
   const [originalFrom, setOriginalFrom] = useState("");
   const [originalTo, setOriginalTo] = useState("");
   const [description, setDescription] = useState("");
@@ -85,6 +116,9 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const latest = useRef(0);
 
   const canEdit = access.canEdit && !writeForbidden;
+  // Money with no category is not always a line to sort: the workbook may be the reason.
+  const booksGap = useBooksGap(businessId, data?.checks.blockers.some((blocker) => blocker.key === "uncoded_lines") ? data.period : null);
+  const stepsOf = (blockers: GstReturnView["checks"]["blockers"]) => pendingSteps(blockers, Boolean(booksGap.gap?.fix));
 
   const load = async (period?: Period) => {
     const mine = ++latest.current;
@@ -109,7 +143,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     }
   };
 
-  useEffect(() => { void load(urlPeriod); }, [businessId, urlPeriod?.from, urlPeriod?.to]);
+  useEffect(() => { void load(wanted); }, [businessId, wanted?.from, wanted?.to]);
 
   const date = (iso: string) => formatDate(iso, locale);
   // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed, or to the first button there is: a period with no rates has no arrows.
@@ -130,15 +164,21 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   // Links to other pages carry the language only, so from and to do not travel with them.
   const pageHref = (path: string) => withLocale(`/business/${businessId}${path}`, "", locale);
 
+  const finishedReturns = dates ? gstReturns(dates).filter((row) => row.periodEnd! < dates.today).sort((a, b) => b.periodEnd!.localeCompare(a.periodEnd!)) : [];
+  const chosen = which ?? finishedReturns[0]?.id ?? "other";
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
+    const picked = periodOf(finishedReturns.find((row) => row.id === chosen));
+    const from = picked?.from ?? originalFrom;
+    const to = picked?.to ?? originalTo;
     const check = copy.corrections.form.validation;
     const next: FieldErrors = {};
-    if (!originalFrom) next.from = check.from;
-    if (!originalTo) next.to = check.to;
-    else if (originalFrom && originalTo < originalFrom) next.to = check.order;
-    else if (originalTo >= todayIso()) next.to = check.notOver;
+    if (!from) next.from = check.from;
+    if (!to) next.to = check.to;
+    else if (from && to < from) next.to = check.order;
+    else if (to >= todayIso()) next.to = check.notOver;
     if (description.trim() === "") next.description = check.description;
     let gstEffectPence = 0;
     try {
@@ -155,7 +195,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     }
     setSaving(true);
     try {
-      const body = { originalFrom, originalTo, description: description.trim(), gstEffectPence, box: Number(box), date: todayIso() };
+      const body = { originalFrom: from, originalTo: to, description: description.trim(), gstEffectPence, box: Number(box), date: todayIso() };
       const response = await fetch(`${api}/corrections`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -166,6 +206,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       const saved = await response.json() as GstAdjustment;
       toast.show({ message: saved.route === "current_return" ? copy.corrections.form.savedCarried : copy.corrections.form.savedWaiting });
       sendKey.done();
+      setWhich(null);
       setOriginalFrom("");
       setOriginalTo("");
       setDescription("");
@@ -245,60 +286,118 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     );
   };
 
+  const rowOf = (current: GstReturnView) => (dates && current.registered ? gstReturns(dates).find((row) => row.periodStart === current.period.from && row.periodEnd === current.period.to) : undefined);
+
+  const prepare = async (row: TaxDate) => {
+    if (preparing) return;
+    setPreparing(true);
+    setPrepareError("");
+    const made = await prepareSheet(businessId, row);
+    if (made.ok) { router.push(withLocale(`/business/${businessId}/filings`, `pack=${made.packId}`, locale)); return; }
+    setPrepareError(markErrorText(made.code, locale));
+    setPreparing(false);
+  };
+
+  /** What this return comes to, and where it stands: still open, to be sent, to be paid or done. */
   const renderOwe = (current: GstReturnView) => {
-    const { settlement, dueDate, annualDates } = current;
-    const [before, after = ""] = copy.settlement[settlement.kind].split("{amount}");
+    const { settlement, dueDate, annualDates, checks } = current;
+    const row = rowOf(current);
+    const pending = stepsOf(checks.blockers).length;
+    const ended = current.period.to < todayIso();
+    const before = row !== undefined && dates !== null && dates.before.some((one) => one.id === row.id);
+    const paying = row?.left === "pay" || row?.left === "askPay";
+    const recorded = row !== undefined && (row.left === null || paying || row.paidOn !== null);
+    const books = <FigureLink businessId={businessId} figureKey="gst.settlement" pence={settlement.amountPence} locale={locale} context={copy.boxes.short["8"]} />;
+    const figure = !current.registered ? around(copy.settlement[settlement.kind], books)
+      : row?.left === null || before || (paying && row?.amountPence === null) ? around(copy.status.booksSay, books)
+      : paying ? around(copy.status.toPay, formatMoney(row?.amountPence ?? 0))
+      : !ended || pending > 0 ? around(copy.soFar[settlement.kind], books)
+      : around(copy.settlement[settlement.kind], books);
+
+    const due = annualDates ? `${fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} ${fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}`
+      : dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) });
+    const late = row !== undefined && dates !== null && dates.overdue.some((one) => one.id === row.id);
+    const detail = row && dates ? taxDateDetail(row, dates.today, locale) : null;
+    const under = () => {
+      if (!current.registered) return null;
+      if (before && row && dates) return <><p>{row.left === "file" ? copy.status.before : detail?.text}</p><BeforeAnswer row={row} dates={dates} businessId={businessId} /></>;
+      if (recorded && row && dates) return <><p className={late ? "lh-late" : compact.muted}>{detail?.text}</p>{canEdit ? <MarkDone row={row} dates={dates} businessId={businessId} /> : null}</>;
+      return (
+        <>
+          <p className={compact.muted}>{!ended && !annualDates && dueDate ? fill(copy.status.ends, { end: date(current.period.to), due: date(dueDate) }) : due}{late ? ` ${copy.period.late}` : ""}</p>
+          {ended && pending > 0 ? <p className={compact.muted}>{fill(plural(copy.status.canChange, pending), { count: pending })}</p> : null}
+          {ended && !row ? <p className={compact.muted}>{copy.status.unknown}</p> : null}
+        </>
+      );
+    };
+    const sentence: string = copy.sum;
+    const [sales, reclaim = ""] = sentence.split("{reclaim}");
+    const [first, middle = ""] = sales.split("{sales}");
+    const box = (number: 6 | 7) => <FigureLink businessId={businessId} figureKey={`gst.box.${number}`} pence={current.return.boxes[number - 1]} locale={locale} context={fill(copy.corrections.box, { box: number })} />;
     return (
       <div className={styles.oweLine}>
-        <p className={styles.owe}>{before}<FigureLink businessId={businessId} figureKey="gst.settlement" pence={settlement.amountPence} locale={locale} context={copy.boxes.short["8"]} />{after}</p>
-        {annualDates
-          ? <p className={compact.muted}>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} {fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</p>
-          : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}{dueDate !== null && dueDate < todayIso() ? ` ${copy.period.late}` : ""}</p> : null}
+        <p className={row?.left === null ? styles.oweDone : styles.owe}>{figure}</p>
+        <p className={`${compact.muted} ${styles.sum}`}>{first}{box(6)}{middle}{box(7)}{reclaim}</p>
+        {under()}
         {current.return.unpaidReversalPence > 0 ? <p className={compact.muted}>{fill(copy.settlement.unpaidReversal, { amount: formatMoney(current.return.unpaidReversalPence) })}</p> : null}
       </div>
     );
   };
 
-  /** One state, and under it only what is left to do, each thing once with its button. */
+  const FIX: Partial<Record<GstPending["key"], string>> = {
+    uncoded_lines: "/movements/review", tray_not_empty: "/movements/review",
+    bank_not_reconciled: "/bank", bank_not_reviewed: "/bank", bank_balances_missing: "/bank",
+  };
+  const isLines = (step: GstPending) => step.blockers.some((blocker) => blocker.key === "tray_not_empty");
+
+  /** Under the figure only what is left to do, each thing once, and one button. */
   const renderReview = (current: GstReturnView) => {
     const { checks } = current;
-    const pending = pendingSteps(checks.blockers);
+    const row = rowOf(current);
+    const done = row?.left === null;
+    const ended = current.period.to < todayIso();
+    const pending = stepsOf(checks.blockers);
+    const waiting = current.corrections.some((item) => item.route === "revenue_jersey" && item.reportedOn === null);
     const warnings = [...new Set([...current.return.warnings, ...checks.warnings])];
-    const fix: Record<string, { href: string; label: string } | undefined> = {
-      uncoded_lines: { href: pageHref("/movements/review"), label: copy.review.fixTray },
-      tray_not_empty: { href: pageHref("/movements/review"), label: copy.review.fixTray },
-      bank_not_reconciled: { href: pageHref("/bank"), label: copy.review.fixBank },
-      bank_not_reviewed: { href: pageHref("/bank"), label: copy.review.fixBank },
-      bank_balances_missing: { href: pageHref("/bank"), label: copy.review.fixBank },
+    const stepTitle = (step: GstPending) => {
+      if (!isLines(step)) return copy.review.blockers[step.key];
+      const count = step.blockers.map((blocker) => /^\d+/.exec(blocker.detail)?.[0]).find(Boolean);
+      return count ? fill(plural(copy.review.lines, Number(count)), { count }) : copy.review.lines.some;
     };
+    const ready = ended && pending.length === 0 && !checks.empty && (row?.left ?? "file") === "file";
+    const packId = row?.sheet?.status === "invalid" ? null : row?.sheet?.packId ?? null;
+    const main = ready ? "primary" : "secondary";
+    const button = packId ? <ButtonLink variant={main} href={withLocale(`/business/${businessId}/filings`, `pack=${packId}`, locale)}>{copy.review.open}</ButtonLink>
+      : done || !current.registered || !canEdit ? null
+      : !row ? <ButtonLink variant={main} href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink>
+      : <Button variant={main} busy={preparing} busyLabel={messages[locale].filings.pack.building} onClick={() => void prepare(row)}>{ended && (pending.length === 0 || checks.empty) ? copy.review.prepare : copy.review.soFar}</Button>;
     return (
       <div className={compact.tight}>
-        <p>{pending.length === 0
-          ? <Badge tone={checks.empty ? "neutral" : "positive"}>{checks.empty ? copy.review.empty : copy.review.ready}</Badge>
-          : <Badge tone="warning">{fill(plural(copy.review.pending, pending.length), { count: pending.length })}</Badge>}</p>
-        {pending.length > 0 ? (
-          <ul className={compact.rows}>
-            {pending.map((step) => {
-              const link = fix[step.key];
+        {checks.empty ? <p><Badge tone="neutral">{copy.review.empty}</Badge></p> : ready ? <p><Badge tone="positive">{copy.review.ready}</Badge></p> : null}
+        {(!done && pending.length > 0) || waiting ? (
+          <Rows>
+            {done ? null : pending.map((step) => {
+              if (step.key === "uncoded_lines" && !isLines(step)) {
+                const { text, note, path } = unsortedText(booksGap, locale);
+                return <Row key={step.key} title={text} detail={note} href={path ? pageHref(path) : undefined} />;
+              }
+              const page = FIX[step.key];
               // The sentence of the uncategorised lines is the row's own text: it has nothing more to say.
-              const details = step.blockers.filter((blocker) => blocker.key !== "uncoded_lines" && blocker.detail);
-              return (
-                <li className={compact.row} key={step.key}>
-                  <div className={compact.main}>
-                    <p className={compact.name}>{copy.review.blockers[step.key]}</p>
-                    {details.map((blocker) => <p className={compact.muted} key={blocker.key}>{humanizeServerText(locale === "es" ? blocker.es : blocker.detail, locale)}</p>)}
-                  </div>
-                  {link && <div className={compact.side}><ButtonLink href={link.href}>{link.label}</ButtonLink></div>}
-                </li>
-              );
+              const details = isLines(step) ? [] : step.blockers.map((blocker) => humanizeServerText(locale === "es" ? blocker.es : blocker.detail, locale)).filter(Boolean);
+              return <Row key={step.key} title={stepTitle(step)} detail={details.length > 0 ? details.join(" ") : undefined} href={page ? pageHref(page) : undefined} />;
             })}
-          </ul>
-        ) : (
-          <div className={compact.row}>
-            <p className={compact.main}>{checks.empty ? copy.review.emptyHint : copy.review.readyHint}</p>
-            <div className={compact.side}><ButtonLink variant={checks.empty ? "secondary" : "primary"} href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
-          </div>
-        )}
+            {waiting ? <Row title={copy.review.correction} onSelect={() => goToSection("gst-corrections")} /> : null}
+          </Rows>
+        ) : null}
+        {checks.empty && !done ? <p className={compact.muted}>{copy.review.emptyHint}</p> : null}
+        {prepareError ? <Notice tone="error">{prepareError}</Notice> : null}
+        {button ? <div className="lh-actions">{button}</div> : null}
+        {row && dates && canEdit && ended && row.left === "file" && row.paidOn === null && !dates.before.some((one) => one.id === row.id) ? (
+          <details className="lh-disclosure">
+            <summary>{copy.review.already}</summary>
+            <MarkDone row={row} dates={dates} businessId={businessId} />
+          </details>
+        ) : null}
         {warnings.length > 0 && (
           <details className="lh-disclosure">
             <summary>{fill(copy.review.warningsTitle, { count: warnings.length })}</summary>
@@ -317,8 +416,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       return count === 0 ? null : fill(plural(copy.boxes.entries, count), { count });
     };
     return (
-      <section className={compact.tight} aria-labelledby="gst-boxes-title">
-        <h2 className={compact.title} id="gst-boxes-title">{copy.boxes.title}</h2>
+      <Fold id="gst-boxes" title={copy.boxes.title} open={wide}>
         <p className={compact.muted}>{copy.boxes.intro}</p>
         <div className={`${compact.table} ${compact.pairs}`}>
           <DataTable
@@ -339,7 +437,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
             ]}
           />
         </div>
-      </section>
+      </Fold>
     );
   };
 
@@ -372,7 +470,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
 
   const renderUnsupported = ({ partialExemption }: GstReturnView) => (partialExemption.passes ? null : (
     <Notice tone="warning" title={copy.scheme.notSupportedTitle} action={partialExemption.offerHandoffPack ? <ButtonLink href={pageHref("/year")}>{copy.scheme.handoffLink}</ButtonLink> : undefined}>
-      {partialExemption.notSupportedReason && <p className={styles.noticeText}>{partialExemption.notSupportedReason}</p>}
+      {partialExemption.notSupportedReason && <p className={styles.noticeText}>{copy.scheme.notSupportedBody}</p>}
       {partialExemption.offerHandoffPack && <p className={styles.noticeText}>{copy.scheme.handoff}</p>}
     </Notice>
   ));
@@ -405,26 +503,29 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       <summary><h3 className={compact.subtitle} id="gst-correction-form-title">{copy.corrections.form.title}</h3></summary>
       <form className={styles.form} noValidate aria-labelledby="gst-correction-form-title" onSubmit={(event) => void submit(event)}>
         <fieldset className={styles.fieldset} disabled={saving}>
-          <div className={styles.dates}>
-            <Field label={copy.corrections.form.originalFrom} error={errors.from}>
-              {(control) => <TextInput {...control} type="date" max={todayIso()} aria-describedby={[control["aria-describedby"], periodHintId].filter(Boolean).join(" ")} value={originalFrom} onChange={(event) => setOriginalFrom(event.target.value)} />}
+          {finishedReturns.length > 0 ? (
+            <Field label={copy.corrections.form.which}>
+              {(control) => (
+                <Select {...control} value={chosen} onChange={(event) => { setWhich(event.target.value); setErrors((current) => ({ ...current, from: undefined, to: undefined })); }}>
+                  {finishedReturns.map((row) => <option key={row.id} value={row.id}>{formatDateRange(row.periodStart!, row.periodEnd!, locale)}</option>)}
+                  <option value="other">{copy.corrections.form.another}</option>
+                </Select>
+              )}
             </Field>
-            <Field label={copy.corrections.form.originalTo} error={errors.to}>
-              {(control) => <TextInput {...control} type="date" max={todayIso()} aria-describedby={[control["aria-describedby"], periodHintId].filter(Boolean).join(" ")} value={originalTo} onChange={(event) => setOriginalTo(event.target.value)} />}
-            </Field>
-          </div>
-          <p className={compact.muted} id={periodHintId}>{copy.corrections.form.periodHint}</p>
-          <Field label={copy.corrections.form.description} hint={copy.corrections.form.descriptionHint} error={errors.description}>
-            {(control) => <TextInput {...control} type="text" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />}
-          </Field>
-          <Field label={copy.corrections.form.box}>
-            {(control) => (
-              <Select {...control} value={box} onChange={(event) => setBox(event.target.value as "6" | "7")}>
-                <option value="6">{copy.corrections.form.box6}</option>
-                <option value="7">{copy.corrections.form.box7}</option>
-              </Select>
-            )}
-          </Field>
+          ) : null}
+          {chosen === "other" ? (
+            <>
+              <div className={styles.dates}>
+                <Field label={copy.corrections.form.originalFrom} error={errors.from}>
+                  {(control) => <TextInput {...control} type="date" max={todayIso()} aria-describedby={[control["aria-describedby"], periodHintId].filter(Boolean).join(" ")} value={originalFrom} onChange={(event) => setOriginalFrom(event.target.value)} />}
+                </Field>
+                <Field label={copy.corrections.form.originalTo} error={errors.to}>
+                  {(control) => <TextInput {...control} type="date" max={todayIso()} aria-describedby={[control["aria-describedby"], periodHintId].filter(Boolean).join(" ")} value={originalTo} onChange={(event) => setOriginalTo(event.target.value)} />}
+                </Field>
+              </div>
+              <p className={compact.muted} id={periodHintId}>{copy.corrections.form.periodHint}</p>
+            </>
+          ) : null}
           <Field label={copy.corrections.form.amount} hint={copy.corrections.form.amountHint} error={errors.amount}>
             {(control) => (
               <>
@@ -439,6 +540,17 @@ export default function GstClient({ businessId, access }: { businessId: string; 
                 />
               </>
             )}
+          </Field>
+          <Field label={copy.corrections.form.box}>
+            {(control) => (
+              <Select {...control} value={box} onChange={(event) => setBox(event.target.value as "6" | "7")}>
+                <option value="6">{copy.corrections.form.box6}</option>
+                <option value="7">{copy.corrections.form.box7}</option>
+              </Select>
+            )}
+          </Field>
+          <Field label={copy.corrections.form.description} hint={copy.corrections.form.descriptionHint} error={errors.description}>
+            {(control) => <TextInput {...control} type="text" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />}
           </Field>
           {formError && <Notice tone="error">{formError}</Notice>}
           <div className="lh-actions">
@@ -478,35 +590,42 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     </Notice>
   ));
 
-  const renderContent = (current: GstReturnView) => (
-    <div className={compact.stack} aria-busy={loading}>
-      <section className={`lh-card ${compact.stack}`} aria-labelledby="gst-period-title">
-        {renderNav(current)}
-        {renderFiledChange(current)}
-        {renderWithoutGst(current)}
-        {current.registered
-          ? <>{renderOwe(current)}{renderReview(current)}</>
-          : <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>}
-      </section>
-      {renderUnsupported(current)}
-      {writeForbidden && access.canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
-      {current.registered ? renderBoxes(current) : null}
-      <div className={`lh-card ${compact.folds}`}>
-        {current.registered ? null : <Fold id="gst-books" title={copy.showFigures}>{renderOwe(current)}{renderReview(current)}{renderBoxes(current)}</Fold>}
-        {renderCompare(current)}
-        {renderCorrections(current)}
+  const renderContent = (current: GstReturnView) => {
+    const overdue = dates ? dates.overdue.filter((row) => row.kind === "gst_return") : [];
+    const oldest = overdue.length > 1 && rowOf(current)?.id === overdue[0].id;
+    return (
+      <div className="lh-columns" aria-busy={loading}>
+        <div className={compact.stack}>
+          <section className={`lh-card ${compact.stack}`} aria-labelledby="gst-period-title">
+            {oldest ? <p className="lh-late">{fill(copy.status.oldest, { count: overdue.length })}</p> : null}
+            {renderNav(current)}
+            {renderFiledChange(current)}
+            {renderWithoutGst(current)}
+            {current.registered
+              ? <>{renderOwe(current)}{renderReview(current)}</>
+              : <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>}
+          </section>
+          {renderUnsupported(current)}
+          {writeForbidden && access.canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
+          <div className={`lh-card ${compact.folds}`}>
+            {current.registered ? null : <Fold id="gst-books" title={copy.showFigures}>{renderOwe(current)}{renderReview(current)}{renderBoxes(current)}</Fold>}
+            {renderCompare(current)}
+            {renderCorrections(current)}
+          </div>
+        </div>
+        {current.registered ? <div className={`lh-card ${compact.folds}`}>{renderBoxes(current)}</div> : null}
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
-    <div className={compact.page} ref={page}>
-      <PageHeader title={copy.title} description={copy.description} />
+    <div className="lh-page" ref={page}>
+      <PageHeader title={copy.title} description={data?.registered === false ? undefined : copy.description} />
       {!access.canEdit && !forbidden && <Notice tone="info">{copy.readOnly}</Notice>}
       {forbidden && <Notice tone="info">{copy.forbidden}</Notice>}
       {notFound && <Notice tone="info">{copy.notFound}</Notice>}
-      {loadError && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load(data?.period ?? urlPeriod) }} />}
-      {noRates && urlPeriod && <Notice tone="info" title={formatDateRange(urlPeriod.from, urlPeriod.to, locale)} action={<Button onClick={(event) => goTo(shiftPeriod(urlPeriod, 1), event.currentTarget)}>{copy.period.next}</Button>}>{copy.noRates}</Notice>}
+      {loadError && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load(data?.period ?? wanted) }} />}
+      {noRates && wanted && <Notice tone="info" title={formatDateRange(wanted.from, wanted.to, locale)} action={<Button onClick={(event) => goTo(shiftPeriod(wanted, 1), event.currentTarget)}>{copy.period.next}</Button>}>{copy.noRates}</Notice>}
       {loading && !data && !forbidden && !notFound && !loadError && <LoadingState label={copy.loading} />}
       {!forbidden && !notFound && !loadError && !noRates && data && renderContent(data)}
     </div>

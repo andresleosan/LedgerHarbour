@@ -32,7 +32,9 @@ for (const viewport of VIEWPORTS) {
     const token = new URL(invitationLink).searchParams.get("token")!;
     await accountant.goto(`/invitations/accept?token=${encodeURIComponent(token)}&locale=en`);
     await accountant.getByRole("button", { name: "Accept" }).click();
-    await expect(accountant.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible(firstCompile);
+    // Accepting opens the business.
+    await expect(accountant).toHaveURL(new RegExp(`/business/${businessId}\\?`), firstCompile);
+    await expect(accountant.locator("#main h1")).toBeAttached(firstCompile);
     // Reading works; approving does not.
     await accountant.goto(`/business/${businessId}/activity?locale=en`);
     await expect(accountant.getByTestId("activity-entry").first()).toBeVisible(firstCompile);
@@ -44,7 +46,7 @@ for (const viewport of VIEWPORTS) {
     await owner.goto(`/business/${businessId}/activity?locale=en`);
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "An invitation was accepted." })).toHaveCount(1, firstCompile);
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "Someone was invited to the business." })).toHaveCount(1);
-    await owner.locator("#main select").selectOption({ label: "Downloads" });
+    await owner.locator("#main select").selectOption({ label: "Downloaded" });
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "An invitation was accepted." })).toHaveCount(0);
     await ownerContext.close();
     await accountantContext.close();

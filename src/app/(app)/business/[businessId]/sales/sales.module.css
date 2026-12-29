@@ -2,6 +2,12 @@
 .panel:focus-visible { outline-offset: 4px; }
 
 .card { display: grid; gap: var(--lh-space-4); min-width: 0; }
+.owedNow { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.paidHow { display: grid; gap: var(--lh-space-3); max-width: 42rem; padding: var(--lh-space-2) 0 var(--lh-space-3); }
+.paidHow p, .checkFirst { margin: 0; }
+.together { white-space: nowrap; }
+/* A full touch target that leaves the lines of the sentence where they are. */
+.checkFirst a { padding-block: 0.75rem; color: var(--lh-brand-strong); font-weight: 600; }
 .intro { margin: 0; max-width: 42rem; color: var(--lh-ink-muted); }
 .subtle { display: block; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
 
@@ -46,6 +52,23 @@
 .check > div:last-child { border-bottom: 0; }
 @media (min-width: 640px) { .check { display: none; } }
 .twoColumns, .threeColumns, .lineGrid, .lineGridTakings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); }
+.who { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); align-items: start; }
+/* The due date is the tall one: it goes beside the other two. */
+@media (min-width: 760px) {
+  .who { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }
+  .who > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* On the phone the last step says it. */
+.issueNote { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+@media (max-width: 639.98px) { .issueNote { display: none; } }
+.month { margin: 0; font-size: var(--lh-text-md); }
+.month::first-letter { text-transform: uppercase; }
+/* What one day is made of. */
+.parts { display: grid; margin: 0; padding: 0; list-style: none; }
+.parts > li { display: grid; justify-items: start; gap: var(--lh-space-1); padding-block: var(--lh-space-2); border-top: 1px solid var(--lh-border); }
+.partHead { display: flex; justify-content: space-between; gap: var(--lh-space-4); width: 100%; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cashGoes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-2); }
+.moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
 .previewLine { margin: 0; color: var(--lh-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .importResult { margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }
 
@@ -58,13 +81,16 @@
 .totals dt { color: var(--lh-ink-muted); }
 .totals dd { margin: 0; font-weight: 700; }
 .totalsStrong { padding-top: var(--lh-space-2); border-top: 1px solid var(--lh-border); }
-.hintLine { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .actionList { display: grid; gap: 0; }
+/* A question on two lines keeps some air, and an open form does not touch the next one. */
+.actionList summary { padding-block: var(--lh-space-2); }
+.actionList .form { padding-bottom: var(--lh-space-4); }
 
 @media (min-width: 640px) {
   .twoColumns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .threeColumns, .lineGridTakings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lineGrid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .cashChoice { align-items: end; }
   .totals { max-width: 26rem; margin-left: auto; width: 100%; }
 }
 @media (min-width: 640px) {
@@ -72,13 +98,18 @@
   .list > *:not(.summary, .about, .create) , .list > .create[open] { grid-column: 1 / -1; }
   .create[open] { padding: var(--lh-space-3) var(--lh-space-6) var(--lh-space-6); }
 }
-/* On the phone an invoice is two lines: who and how much, then when and its state. The rest is one tap away. */
+/* On the phone an invoice is two lines: who and how much, then when and its state. One still owed shows its due date and what is left; the rest is one tap away. */
 @media (max-width: 639.98px) {
+  /* A line of the invoice: what it is and its amount before GST, as the sum under them says. */
+  .invoiceLines.invoiceLines :global(.lh-table tbody tr) { grid-template-columns: minmax(0, 1fr) auto; }
+  .invoiceLines.invoiceLines :global(.lh-table tbody td.lh-table-primary) { grid-column: 1; }
+  .invoiceLines.invoiceLines :global(.lh-table tbody td:nth-child(2)) { grid-column: 2; text-align: end; }
+  .invoiceLines.invoiceLines :global(.lh-table tbody td .lh-table-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .invoices.invoices :global(.lh-table tbody tr) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--lh-space-3); }
-  .invoices.invoices :global(.lh-table tbody td .lh-table-label), .invoices.invoices :global(.lh-table tbody td:nth-child(3)), .invoices.invoices :global(.lh-table tbody td:nth-child(5)) { display: none; }
+  .invoices.invoices :global(.lh-table tbody td .lh-table-label) { display: none; }
   .invoices.invoices :global(.lh-table tbody td:nth-child(1)) { grid-column: 1; grid-row: 1; }
-  .invoices.invoices :global(.lh-table tbody td:nth-child(2)) { grid-column: 1; grid-row: 2; color: var(--lh-ink-muted); }
-  .invoices.invoices :global(.lh-table tbody td:nth-child(4)) { grid-column: 2; grid-row: 1; font-size: var(--lh-text-md); font-weight: 600; text-align: end; }
+  .invoices.invoices :global(.lh-table tbody td:is(:nth-child(2), :nth-child(3))) { grid-column: 1; grid-row: 2; color: var(--lh-ink-muted); }
+  .invoices.invoices :global(.lh-table tbody td:is(:nth-child(4), :nth-child(5))) { grid-column: 2; grid-row: 1; font-size: var(--lh-text-md); font-weight: 600; text-align: end; }
   .invoices.invoices :global(.lh-table tbody td:nth-child(6)) { grid-column: 2; grid-row: 2; text-align: end; }
   .invoices.invoices :global(.lh-table tbody td.lh-table-actions) { order: 0; grid-column: 3; grid-row: 1 / span 2; }
 }

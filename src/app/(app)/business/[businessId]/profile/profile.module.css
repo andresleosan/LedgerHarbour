@@ -1,25 +1,27 @@
-/* The business profile form. Layout only. */
-.page { display: grid; gap: var(--lh-space-6); max-width: 55rem; min-width: 0; }
-.page > :global(.lh-page-header) { margin-bottom: 0; }
+/* The business profile. Layout only. */
 .text { margin: 0; }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .resultNotice { scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
 .resultNotice:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
-.form { display: grid; gap: var(--lh-space-4); }
-.answerField { padding-block: var(--lh-space-3); }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-4); margin: 0; }
+.link { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; }
+.value { color: var(--lh-ink); }
 .plainFieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.fieldGrid { display: grid; gap: var(--lh-space-4); align-items: start; padding: var(--lh-space-3) 0; }
-.spanBoth { min-width: 0; }
+.fieldGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); align-items: start; padding: var(--lh-space-3) 0; }
+.answer { display: grid; gap: var(--lh-space-3); min-width: 0; }
+.applies { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .subLegend { padding: 0; font-weight: 600; }
 .yearEnd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-3); }
-.checkRow { display: grid; gap: var(--lh-space-2); }
-.checkRow > label { padding-block: var(--lh-space-1); }
-.identifier { display: grid; gap: var(--lh-space-2); align-content: start; }
-.saveBlock { display: grid; gap: var(--lh-space-4); }
+.checkRow, .limits { display: grid; gap: var(--lh-space-2); }
+.checkRow > label, .limits > label { padding-block: var(--lh-space-1); }
+.rowForm { display: grid; gap: var(--lh-space-4); }
+/* The row already shows this name just above the field. */
+.rowForm > :global(.lh-field):first-child > label, .rowForm > .answer:first-child > :global(.lh-field):first-child > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.folds { margin-top: var(--lh-space-3); }
+.foldForm { display: grid; gap: var(--lh-space-3); padding-bottom: var(--lh-space-4); }
 
 @media (min-width: 900px) {
   .fieldGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-4) var(--lh-space-6); }
   .spanBoth { grid-column: 1 / -1; }
   .yearEnd { max-width: 24rem; }
-  .dateField { max-width: 14rem; }
 }

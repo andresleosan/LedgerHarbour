@@ -4,7 +4,7 @@
 .plain { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--lh-space-1); }
 .bare { min-width: 0; margin: 0; padding: 0; border: 0; }
 .legend { padding: 0; margin-bottom: var(--lh-space-1); font-weight: 600; }
-.flush, .run:first-child { border-top: 0; }
+.flush { border-top: 0; }
 .disclosureBody { display: grid; gap: var(--lh-space-4); padding: var(--lh-space-2) 0 var(--lh-space-4); min-width: 0; }
 .runForm { padding: var(--lh-space-2) 0 var(--lh-space-5); }
 .addAnchor { scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
@@ -25,15 +25,17 @@
 
 /* Pay runs. */
 .runHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-3); }
-.runHead h3::first-letter, .runSummary strong::first-letter { text-transform: uppercase; }
-.runSummary { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-3); min-width: 0; padding-block: var(--lh-space-1); }
-.runSummary > :last-child { margin-inline-start: auto; }
-.runSummary strong { display: inline-block; }
-.payslips { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
+.runHead h2::first-letter { text-transform: uppercase; }
+.payslips { display: flex; flex-wrap: wrap; gap: 0 var(--lh-space-2); margin: 0; padding: 0; list-style: none; }
+.people { display: grid; gap: var(--lh-space-1); margin: 0; }
+.people > div { display: flex; justify-content: space-between; gap: var(--lh-space-3); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.people dt { min-width: 0; overflow-wrap: anywhere; }
+.people dd { margin: 0; font-variant-numeric: tabular-nums; }
 .figures { display: grid; margin: 0; }
 .figures > div { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); border-top: 1px solid var(--lh-border); }
 .figures > div:first-child { border-top: 0; }
 .figures dd { margin: 0; }
+.net { font-size: var(--lh-text-lg); font-weight: 700; }
 /* One line of five figures where there is room for it. */
 @media (min-width: 900px) {
   .figures { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--lh-space-4); }
@@ -45,6 +47,11 @@
 .blockedList { display: grid; gap: var(--lh-space-3); margin: var(--lh-space-2) 0 0; padding: 0; list-style: none; }
 .blockedRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-4); }
 .returnRow { display: grid; margin: 0; padding-block: var(--lh-space-3); border-top: 1px solid var(--lh-border); }
-.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--lh-space-3); padding: var(--lh-space-1) 0; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5.5rem, auto); align-items: center; gap: var(--lh-space-3); min-height: var(--lh-target); padding: var(--lh-space-1) 0; }
 .pair dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
 .pair dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* The first line of an imported summary, to copy. */
+.firstLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2) var(--lh-space-3); }
+.firstLine code { min-width: 0; overflow-wrap: anywhere; }
+.columns { margin: 0; padding-bottom: var(--lh-space-3); }

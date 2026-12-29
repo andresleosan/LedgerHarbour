@@ -5,8 +5,8 @@ test.use({ viewport: { width: 390, height: 844 } });
 test("keeps the Spanish platform panel usable on mobile", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("link", { name: "Español" }).click();
-  await page.getByLabel("Correo de trabajo").fill("platform-admin-mobile@example.com");
-  await page.getByRole("button", { name: "Continuar con correo" }).click();
+  await page.getByLabel("Correo", { exact: true }).fill("platform-admin-mobile@example.com");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Sesión iniciada");
   await page.goto("/admin?locale=es");
 

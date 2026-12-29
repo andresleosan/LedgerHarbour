@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { messages, type SupportedLocale } from "@/i18n/config";
 import type { InvitationView } from "@/modules/experience/invitations";
 import { t } from "@/modules/experience/text";
-import { Button, Field, Notice, Select, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+import { Button, Field, Notice, Row, Rows, Select, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
 import { formatDate } from "@/ui/format";
 
 import s from "../_lib/settings.module.css";
@@ -16,12 +16,14 @@ type Role = "accountant" | "viewer";
 // One "@" with text on both sides; the server decides the rest.
 const looksLikeEmail = (value: string) => /^[^@\s]+@[^@\s]+$/.test(value.trim());
 
-/** CTL-1: the owner invites an accountant or a viewer, sees who is waiting, and downloads the archive (CTL-4). */
-export default function InvitationsSection({ businessId, locale, onChanged }: { businessId: string; locale: SupportedLocale; onChanged(): void }) {
+/** CTL-1: the owner invites an accountant or a viewer, and sees who is waiting. `alone`: nobody else has access yet, so the form is already open. */
+export default function InvitationsSection({ businessId, locale, alone, onChanged }: { businessId: string; locale: SupportedLocale; alone: boolean; onChanged(): void }) {
   const api = `/api/businesses/${businessId}/invitations`;
   const toast = useToast();
   const confirm = useConfirm();
   const [invitations, setInvitations] = useState<InvitationView[] | null>(null);
+  /** Null until the owner opens or closes the form. */
+  const [opened, setOpened] = useState<boolean | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("accountant");
   const [created, setCreated] = useState<Created | null>(null);
@@ -102,62 +104,83 @@ export default function InvitationsSection({ businessId, locale, onChanged }: { 
   };
   const share = () => { if (shownLink) void Promise.resolve(navigator.share({ url: shownLink })).catch(() => undefined); };
 
+  const waiting = invitations.filter((invitation) => invitation.status === "open");
+  const past = invitations.filter((invitation) => invitation.status !== "open");
+  const formOpen = opened ?? (alone && waiting.length === 0);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const again = () => { setCreated(null); setCopyHelp(false); openForm(); };
+  const openForm = () => { setOpened(true); requestAnimationFrame(() => formRef.current?.querySelector("input")?.focus()); };
+  const close = () => { setOpened(false); setEmailError(null); setSendError(null); requestAnimationFrame(() => document.getElementById("invite-open")?.focus()); };
+
+  const row = (invitation: InvitationView) => (
+    <Row
+      key={invitation.id}
+      title={invitation.email}
+      detail={`${t(locale, `members.roles.${invitation.role}`)} · ${t(locale, `members.status.${invitation.status}`, { date: formatDate(invitation.expiresAt, locale) })}`}
+      action={invitation.status === "open" ? <Button variant="quiet" aria-label={`${t(locale, "members.withdraw")}: ${invitation.email}`} busy={busy === `withdraw:${invitation.id}`} disabled={busy !== null} onClick={() => void withdraw(invitation)}>{t(locale, "members.withdraw")}</Button> : undefined}
+      below={withdrawError?.id === invitation.id ? <Notice tone="error">{withdrawError.message}</Notice> : undefined}
+    />
+  );
+
   return (
-    <section className="lh-card" aria-labelledby="invite-title">
-      <div className={s.section}>
-        <h2 id="invite-title">{t(locale, "members.invite")}</h2>
-        <p className={s.hint}>{t(locale, "members.intro")}</p>
-        <form ref={formRef} className={s.stack} noValidate onSubmit={(event) => void invite(event)}>
-          <div className={s.grid2}>
-            <Field label={t(locale, "members.email")} error={emailError}>
-              {(control) => <TextInput {...control} type="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />}
-            </Field>
-            <Field label={t(locale, "members.role")}>
-              {(control) => (
-                <Select {...control} value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                  <option value="accountant">{t(locale, "members.roles.accountant")}</option>
-                  <option value="viewer">{t(locale, "members.roles.viewer")}</option>
-                </Select>
-              )}
-            </Field>
-          </div>
-          <p className={s.hint}>{t(locale, `members.roleHelp.${role}`)}</p>
-          {sendError ? <Notice tone="error">{sendError}</Notice> : null}
-          <div className="lh-actions"><Button variant="primary" type="submit" busy={busy === "send"}>{t(locale, "members.send")}</Button></div>
-        </form>
-        {created && shownLink ? (
+    <div className={s.section}>
+      {created && shownLink ? (
+        <>
           <Notice tone="success">
-            <p>{t(locale, "members.sent", { email: created.invitation.email })} {t(locale, "members.linkOnce")}</p>
-            <div className="lh-inset">
-              <code className={s.linkBox} data-testid="invitation-link" ref={linkRef}>{shownLink}</code>
-            </div>
-            <div className="lh-row-actions">
-              <Button onClick={() => void copyLink()}>{t(locale, "members.people.copyLink")}</Button>
-              {typeof navigator !== "undefined" && typeof navigator.share === "function" ? <Button onClick={share}>{t(locale, "members.people.shareLink")}</Button> : null}
+            <div className={s.stack}>
+              <p className={s.line}>{t(locale, created.link === null ? "members.sentNoLink" : "members.sent", { email: created.invitation.email })}</p>
+              <div className="lh-inset">
+                <code className={s.linkBox} data-testid="invitation-link" ref={linkRef}>{shownLink}</code>
+              </div>
+              <p className={s.line}>{t(locale, "members.linkOnce")}</p>
+              <div className="lh-row-actions">
+                {canShare ? <Button variant="primary" onClick={share}>{t(locale, "members.people.shareLink")}</Button> : null}
+                <Button variant={canShare ? "secondary" : "primary"} onClick={() => void copyLink()}>{t(locale, "members.people.copyLink")}</Button>
+                <Button variant="quiet" onClick={again}>{t(locale, "members.inviteAnother")}</Button>
+              </div>
             </div>
           </Notice>
-        ) : null}
-        {copyHelp ? <Notice tone="info">{t(locale, "members.people.copyManually")}</Notice> : null}
-        <h3 className={s.sectionTitle}>{t(locale, "members.pending")}</h3>
-        {invitations.length === 0 ? <p className={s.hint}>{t(locale, "members.none")}</p> : (
-          <ul className={s.rows}>
-            {invitations.map((invitation) => (
-              <li className={s.row} key={invitation.id}>
-                <div className={s.rowMain}>
-                  <p className={s.rowTitle}>{invitation.email}</p>
-                  <p className={s.rowMeta}>{t(locale, `members.roles.${invitation.role}`)} · {t(locale, `members.status.${invitation.status}`, { date: formatDate(invitation.expiresAt, locale) })}</p>
-                </div>
-                {invitation.status === "open" ? (
-                  <div className={s.errorSlot}>
-                    {withdrawError?.id === invitation.id ? <Notice tone="error">{withdrawError.message}</Notice> : null}
-                    <div className="lh-row-actions"><Button aria-label={`${t(locale, "members.withdraw")}: ${invitation.email}`} busy={busy === `withdraw:${invitation.id}`} disabled={busy !== null} onClick={() => void withdraw(invitation)}>{t(locale, "members.withdraw")}</Button></div>
-                  </div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
+          {copyHelp ? <Notice tone="info">{t(locale, "members.people.copyManually")}</Notice> : null}
+        </>
+      ) : formOpen ? (
+        <section className="lh-card" aria-labelledby="invite-title">
+          <div className={s.section}>
+            <h2 id="invite-title">{t(locale, "members.invite")}</h2>
+            <p className={s.hint}>{t(locale, "members.intro")}</p>
+            <form ref={formRef} className={`${s.stack} lh-measure`} noValidate onSubmit={(event) => void invite(event)}>
+              <Field label={t(locale, "members.email")} error={emailError}>
+                {(control) => <TextInput {...control} type="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />}
+              </Field>
+              <Field label={t(locale, "members.role")}>
+                {(control) => (
+                  <Select {...control} value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                    <option value="accountant">{t(locale, "members.roles.accountant")}</option>
+                    <option value="viewer">{t(locale, "members.roles.viewer")}</option>
+                  </Select>
+                )}
+              </Field>
+              <p className={s.hint}>{t(locale, `members.roleHelp.${role}`)}</p>
+              {sendError ? <Notice tone="error">{sendError}</Notice> : null}
+              <div className="lh-actions">
+                <Button variant="primary" type="submit" busy={busy === "send"}>{t(locale, "members.send")}</Button>
+                {opened ? <Button disabled={busy === "send"} onClick={close}>{t(locale, "members.people.cancel")}</Button> : null}
+              </div>
+            </form>
+          </div>
+        </section>
+      ) : <div><Button id="invite-open" onClick={openForm}>{t(locale, "members.invite")}</Button></div>}
+      {waiting.length > 0 ? (
+        <section className="lh-card" aria-labelledby="invite-waiting">
+          <h2 className={s.sectionTitle} id="invite-waiting">{t(locale, "members.pending")}</h2>
+          <Rows labelledBy="invite-waiting">{waiting.map(row)}</Rows>
+        </section>
+      ) : null}
+      {past.length > 0 ? (
+        <details className="lh-disclosure">
+          <summary>{t(locale, "members.past", { count: past.length })}</summary>
+          <Rows label={t(locale, "members.past", { count: past.length })}>{past.map(row)}</Rows>
+        </details>
+      ) : null}
+    </div>
   );
 }

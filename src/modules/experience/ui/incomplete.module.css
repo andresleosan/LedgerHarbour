@@ -1,0 +1,4 @@
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-width: 0; min-height: var(--lh-target); margin: 0; padding: var(--lh-space-3) var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-warning-soft); color: var(--lh-ink); text-decoration: none; }
+.text { display: grid; gap: var(--lh-space-1); min-width: 0; font-size: var(--lh-text-md); font-weight: 600; overflow-wrap: anywhere; }
+a.row:hover .text > :first-child { text-decoration: underline; }
+.note { font-size: var(--lh-text-sm); font-weight: 400; }

@@ -78,17 +78,17 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
 
   // Settings: the reader is set up but switched off; the owner chooses the hybrid privacy, which this server allows.
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  await expect(page.locator("#main").getByText("Lector apagado", { exact: true })).toBeVisible(firstCompile);
-  const privacy = page.getByRole("region", { name: "Cómo lee la app tus papeles" });
-  await expect(privacy.getByRole("radio", { name: "Solo en el PC" })).toBeChecked(firstCompile);
+  await expect(page.locator("#main").getByText("El lector está apagado.")).toBeVisible(firstCompile);
+  const privacy = page.getByRole("region", { name: "¿Puede ayudar una IA externa a leer tus papeles?" });
+  await expect(privacy.getByRole("radio", { name: "No No se envía nada" })).toBeChecked(firstCompile);
   await expect(privacy).toContainText("quita los nombres de personas, las direcciones y los números de cuenta");
-  await expect(privacy).toContainText("La foto y el PDF nunca salen del PC.");
-  await privacy.getByRole("radio", { name: "Híbrido" }).click();
-  await expect(privacy.getByRole("radio", { name: "Híbrido" })).toBeChecked();
+  await expect(privacy).toContainText("La foto y el PDF nunca se envían.");
+  await privacy.getByRole("radio", { name: "Sí, con nombres, direcciones y cuentas tapados" }).click();
+  await expect(privacy.getByRole("radio", { name: "Sí, con nombres, direcciones y cuentas tapados" })).toBeChecked();
   await expect(page.getByText("Guardado.", { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.reload();
-  await expect(page.getByRole("region", { name: "Cómo lee la app tus papeles" }).getByRole("radio", { name: "Híbrido" })).toBeChecked(firstCompile);
+  await expect(page.getByRole("region", { name: "¿Puede ayudar una IA externa a leer tus papeles?" }).getByRole("radio", { name: "Sí, con nombres, direcciones y cuentas tapados" })).toBeChecked(firstCompile);
 
   // «Importar extracto» says the reader is off before anything is sent, and again once the statement waits for it.
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
@@ -129,5 +129,8 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
 
   // Settings now see the reader on.
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  await expect(page.locator("#main").getByText("Lector encendido", { exact: true })).toBeVisible(firstCompile);
+  const auto = page.getByRole("region", { name: "Cuando un papel pasa todas las comprobaciones" });
+  await auto.getByText("Más información").click(firstCompile);
+  await expect(auto.getByText("Lector encendido.")).toBeVisible();
+  await expect(page.locator("#main").getByText("El lector está apagado.")).toHaveCount(0);
 });

@@ -5,15 +5,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { messages } from "@/i18n/config";
-import { DeadlineGuide } from "@/modules/experience/ui/DeadlineGuide";
+import { localeHref } from "@/modules/experience/ui/format";
 import home from "@/modules/experience/ui/home.module.css";
-import { obligationTitle } from "@/modules/experience/ui/period-label";
 import { daysInMonth } from "@/modules/experience/ui/profile-save";
 import { EMPTY_DRAFT, EMPTY_NUMBERS, firstOpenStep, needsBusinessReference, setupErrors, setupRequest, setupSteps, SETUP_ACTIVITIES, specialCasesFor, unsupportedBy, withChanges, type SetupDraft, type SetupError, type SetupNumbers, type SetupStep, type SpecialCase } from "@/modules/profile/setup";
-import type { ObligationPeriodView } from "@/modules/profile/service";
 import { formatDate, formatMoney } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
-import { Button, ButtonLink, ChoiceCards, DateQuick, Field, fillText, focusFirstInvalid, GuidedStep, LoadingState, Notice, Select, StickyActions, TextInput, WhereToFind, type ChoiceCardOption } from "@/ui/primitives";
+import { Button, ChoiceCards, DateQuick, Field, fillText, focusFirstInvalid, GuidedStep, LoadingState, Notice, Select, StickyActions, TextInput, WhereToFind, type ChoiceCardOption } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { CheckAnswers, type CheckAnswerRow } from "../invoices/[invoiceId]/CheckAnswers";
@@ -30,7 +28,9 @@ export interface SetupClientProps {
 }
 
 type Screen = SetupStep | "check";
-type Dates = "loading" | "error" | ObligationPeriodView[];
+
+/** What the page itself calls the usual answer: it arrives chosen, and «Continue» is what gives it. */
+const USUAL: Partial<Record<Screen, Partial<SetupDraft>>> = { yearEnd: { yearEnd: "december" }, gstScheme: { gstScheme: "invoice" }, gstFrequency: { gstFrequency: "quarterly" } };
 
 const REGISTRY = "https://www.jerseyfsc.org/registry/";
 const GST_REGISTER = "https://www.gov.je/TaxesMoney/GST/Businesses/Registration/Pages/ShouldIBe.aspx";
@@ -41,16 +41,10 @@ const LINKS: Partial<Record<SetupStep, string>> = {
   numbers: "https://www.gov.je/TaxesMoney/IncomeTax/Individuals/YourTaxReturn/pages/taxidentificationnumberintroduction.aspx",
 };
 
-/** The next date of each kind of deadline, soonest first: what the owner has to know now, not twelve monthly rows. */
-function nextOfEachKind(periods: ObligationPeriodView[]): ObligationPeriodView[] {
-  const open = periods.filter((period) => period.status !== "filed" && period.status !== "paid").sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  return open.filter((period, index) => open.findIndex((other) => other.kind === period.kind) === index);
-}
-
 export function SetupClient({ businessId, today, answered, gstLimitPence }: SetupClientProps) {
   const router = useRouter();
   const query = useSearchParams();
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale } = useUrlLocale();
   const copy = messages[locale].setup;
   const profileCopy = messages[locale].profile;
   const common = messages[locale].capture.common;
@@ -63,7 +57,6 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
   const [errors, setErrors] = useState<Record<string, SetupError>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [dates, setDates] = useState<Dates | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The draft stays on this device until it is saved. The official numbers are never written to it.
@@ -80,6 +73,7 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
     setDraft(next);
     setErrors({});
     try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
   };
 
   // The step is in the address, so the phone's own Back goes to the question before.
@@ -104,32 +98,41 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
   };
 
   useEffect(() => {
-    if (restored && dates === null && screen === null) go(open ?? "check", { replace: true });
-  }, [restored, dates, screen]);
+    if (restored && screen === null) go(open ?? "check", { replace: true });
+  }, [restored, screen]);
 
-  const onHeadingScreen = dates !== null ? "done" : screen === "check" ? "check" : null;
+  const onHeadingScreen = screen === "check";
   useEffect(() => {
     if (!onHeadingScreen) return;
     headingRef.current?.focus();
     window.scrollTo?.({ top: 0 });
   }, [onHeadingScreen]);
 
+  /** On to the next question, worked out on the draft just written and not on the one before it. */
+  const goOn = (from: SetupStep, answers: SetupDraft) => {
+    const left = firstOpenStep(answers, today);
+    if (editing) { go(left ?? "check", { edit: left !== null }); return; }
+    const order = setupSteps(answers);
+    go(order[order.indexOf(from) + 1] ?? "check");
+  };
+
   const next = () => {
     if (screen === null || screen === "check") return;
-    const found = setupErrors(screen, draft, today);
+    const usual = USUAL[screen];
+    const answers = usual && draft[screen as "yearEnd" | "gstScheme" | "gstFrequency"] === "" ? change(usual) : draft;
+    const found = setupErrors(screen, answers, today);
     if (Object.keys(found).length > 0) {
       flushSync(() => setErrors(found));
       const form = document.querySelector<HTMLFormElement>("form[data-guided-step]");
       if (form) focusFirstInvalid(form);
       return;
     }
-    if (editing) go(open ?? "check", { edit: open !== null });
-    else go(steps[steps.indexOf(screen) + 1] ?? "check");
+    goOn(screen, answers);
   };
 
   const later = () => {
     document.cookie = `${SETUP_LATER_COOKIE}=1; path=${path}; max-age=${SETUP_LATER_SECONDS}; samesite=lax`;
-    router.push(hrefFor(path));
+    router.push(localeHref(path, locale));
   };
 
   const save = async () => {
@@ -141,23 +144,17 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
       if (!response.ok) {
         const code = ((await response.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code ?? "";
         setSaveError(labelFrom(failures, code, failures._unknown));
+        setSaving(false);
         return;
       }
     } catch {
       setSaveError(failures._unknown);
-      return;
-    } finally {
       setSaving(false);
+      return;
     }
     try { window.localStorage.removeItem(storageKey); } catch { /* private mode */ }
-    setDates("loading");
-    try {
-      const response = await fetch(`/api/businesses/${businessId}/obligations`);
-      if (!response.ok) throw new Error();
-      setDates(nextOfEachKind((await response.json() as { periods: ObligationPeriodView[] }).periods));
-    } catch {
-      setDates("error");
-    }
+    // `saving` stays on until the last page is there.
+    router.replace(localeHref(`${path}/setup?done=1`, locale));
   };
 
   const monthNames = useMemo(() => {
@@ -176,51 +173,6 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
       <p className={home.text}>{profileCopy.page.unsupportedHelp}</p>
     </Notice>
   );
-
-  if (dates !== null) {
-    return (
-      <div className={flow.flow} data-testid="setup-done">
-        <div className={flow.done}>
-          <svg className={flow.doneIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          <h1 className={flow.doneTitle} ref={headingRef} tabIndex={-1}>{copy.done.title}</h1>
-          <p className={flow.line}>{copy.done.saved}</p>
-        </div>
-        {unsupportedNotice}
-        {unsupported === null && draft.legalForm === "partnership" ? <Notice tone="info" title={copy.unknownDates.partnership.title}>{copy.unknownDates.partnership.body}</Notice> : null}
-        {dates === "loading" ? <LoadingState label={copy.done.loading} /> : null}
-        {dates === "error" ? <Notice tone="warning">{copy.done.datesError}</Notice> : null}
-        {Array.isArray(dates) && dates.length === 0 && unsupported === null && draft.legalForm !== "partnership" ? <p className={flow.line}>{copy.done.noDates}</p> : null}
-        {Array.isArray(dates) && dates.length > 0 ? (
-          <section className={own.section} aria-labelledby="setup-dates">
-            <h2 className={own.sectionTitle} id="setup-dates">{copy.done.datesTitle}</h2>
-            <p className={flow.line}>{copy.done.lead}</p>
-            <ol className={home.list}>
-              {dates.map((period) => {
-                const title = obligationTitle(period.kind, period.periodKey, locale);
-                return (
-                  <li className="lh-card" key={period.id} data-deadline={period.kind}>
-                    <div className={home.stack}>
-                      <div className={home.tight}>
-                        <h3 className={own.rowTitle}>{title}</h3>
-                        <p className={own.dueLine}>{profileCopy.calendar.due} {formatDate(period.dueDate, locale)}</p>
-                      </div>
-                      <DeadlineGuide kind={period.kind} title={title} locale={locale} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        ) : null}
-        {/* In the page, not stuck to the bottom: on a phone a bar with three buttons would cover the dates. */}
-        <div className={flow.doneActions}>
-          <ButtonLink variant="primary" href={hrefFor(path)}>{copy.done.home}</ButtonLink>
-          <ButtonLink href={hrefFor(`${path}/calendar`)}>{copy.done.calendar}</ButtonLink>
-          <ButtonLink variant="quiet" href={hrefFor(`${path}/profile`)}>{copy.done.profile}</ButtonLink>
-        </div>
-      </div>
-    );
-  }
 
   if (screen === null) return <LoadingState label={copy.home.title} />;
 
@@ -273,10 +225,11 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
   const where = screen === "gst" ? fillText(copy.steps.gst.where, { limit: formatMoney(gstLimitPence).replace(/\.00$/, "") }) : screen === "numbers" && reference ? copy.steps.numbers.whereReference : text.where;
   // An answer being changed goes back to the check, unless it opened new questions: then the check cannot open yet.
   const backToCheck = editing && open === null;
+  const noneTicked = screen === "special" && !draft.special?.length;
   const goBack = () => go(backToCheck ? "check" : steps[index - 1], { replace: true });
 
   const choice = (step: Parameters<typeof optionsOf>[0], headingId: string, hintId: string | undefined, options = cards(step), after?: Partial<Record<string, React.ReactNode>>) => (
-    <ChoiceCards name={`setup-${step}`} labelledBy={headingId} describedBy={hintId} value={draft[step]} options={options} error={errorText(step)} after={after} onChange={(value) => change({ [step]: value })} />
+    <ChoiceCards name={`setup-${step}`} labelledBy={headingId} describedBy={hintId} value={draft[step] || USUAL[step]?.[step] || ""} options={options} error={errorText(step)} after={after} onChange={(value) => change({ [step]: value })} />
   );
 
   const control = (headingId: string, hintId: string | undefined) => {
@@ -337,11 +290,6 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
                   <span>{copy.steps.special.options[key]}</span>
                 </label>
               ))}
-              <p className={home.muted}>{copy.steps.special.or}</p>
-              <label className="lh-choice">
-                <input type="checkbox" checked={draft.special?.length === 0} onChange={(event) => change({ special: event.target.checked ? [] : null })} />
-                <span className={home.strong}>{copy.steps.special.none}</span>
-              </label>
             </div>
             {error ? <p className="lh-field-error" id="setup-special-error" role="alert"><span>{error}</span></p> : null}
             {draft.special?.length ? unsupportedNotice : null}
@@ -374,7 +322,9 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
         title={text.question}
         hint={text.hint}
         onBack={backToCheck || index > 0 ? goBack : undefined}
-        onContinue={next}
+        // With nothing ticked there is one answer to give, and the button says it.
+        onContinue={noneTicked ? () => goOn("special", change({ special: [] })) : next}
+        continueLabel={noneTicked ? copy.steps.special.none : undefined}
         onLater={editing ? undefined : later}
         optionalSkipLabel={screen === "numbers" && !editing && Object.values(numbers).every((value) => value.trim() === "") ? copy.steps.numbers.skip : undefined}
         onSkip={() => go("check")}

@@ -25,10 +25,13 @@ export default function AccountMenu({ state, identity, firebaseConfig, signOutAc
   const { locale, pathname } = state;
   const copy = messages[locale].ui.shell;
   const items = ACCOUNT_NAV_ITEMS.filter((item) => item.key !== "admin" || state.platformAdmin);
+  const name = identity.displayName?.trim();
+  // A name made from the address says nothing the address does not.
+  const ownName = name && name !== identity.email.split("@")[0] ? name : null;
   return (
     <div className="shell-account">
       <p className="shell-account-identity">
-        <strong>{identity.displayName}</strong>
+        {ownName ? <strong>{ownName}</strong> : null}
         <span>{identity.email}</span>
       </p>
       <ul className="shell-nav-list">

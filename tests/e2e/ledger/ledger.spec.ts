@@ -94,6 +94,8 @@ test("closing a period asks first, a month cannot cover a year, and reopening as
   // A whole year cannot be closed as a month: an error on the kind, and no dialog.
   await close.getByLabel("From").fill("2026-01-01");
   await close.getByLabel("To").fill("2026-12-31");
+  // A reason is proposed; the owner may write another.
+  await expect(close.getByLabel("Reason")).toHaveValue("Month closed");
   await close.getByLabel("Reason").fill("Month end");
   await close.getByRole("button", { name: "Close period" }).click();
   await expect(close.getByText("These dates cover more than a month. Shorten them, or choose another kind of period.")).toBeVisible();
@@ -130,11 +132,11 @@ test("closing a period asks first, a month cannot cover a year, and reopening as
   expect(unlocks).toHaveLength(0);
   await reopen.getByRole("button", { name: "Reopen period" }).click();
   await reopenDialog.getByRole("button", { name: "Reopen period" }).click();
-  await expectToast(page, "Done. That period is open again.");
+  await expectToast(page, "Done. Anything that was closed between those dates is open again.");
   expect(unlocks).toHaveLength(1);
 });
 
-test("the unlinked headings notice links to the categories settings, and the page fits a phone", async ({ page, browserWithDiagnostics: browser }) => {
+test("the unlinked categories notice links to the categories settings, and the page fits a phone", async ({ page, browserWithDiagnostics: browser }) => {
   const { businessId } = await setUp(page, browser, "notice");
   await page.route(/\/ledger\/trial-balance/, async (route) => {
     const response = await route.fetch();
@@ -145,10 +147,8 @@ test("the unlinked headings notice links to the categories settings, and the pag
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/business/${businessId}/ledger?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Your books" })).toBeVisible(firstCompile);
-  await expect(page.getByText("2 headings from your accountant's workbook are not linked to a category yet")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Link headings to categories" })).toHaveAttribute("href", new RegExp(`/business/${businessId}/settings/chart\\?locale=en`));
-  await page.getByText("Show the 2 headings").click();
-  await expect(page.getByText("Printing")).toBeVisible();
+  await expect(page.getByText("2 categories from your accountant's workbook are not linked yet")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Link categories" })).toHaveAttribute("href", new RegExp(`/business/${businessId}/settings/chart\\?locale=en`));
 
   await runUiGates(page, 390, { wholePage: true });
   for (const summary of ["Move an amount from one category to another", "Record something that is not in the bank", "Close a period", "Reopen a closed period"]) await openForm(page, summary);

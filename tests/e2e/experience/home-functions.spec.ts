@@ -41,25 +41,28 @@ for (const width of WIDTHS) {
       await href("Upload", "/upload");
       await href("Review", "/inbox");
       await href("See all dates", "/calendar");
-      await expect(page.getByTestId("bank-balance")).toHaveAttribute("href", `/business/${id}/bank?locale=en`);
-      await expect(page.getByTestId("profit")).toHaveAttribute("href", `/business/${id}/reports?locale=en`);
-      await expect(page.getByTestId("set-aside")).toHaveAttribute("href", `/business/${id}/calendar?locale=en`);
+      for (const [testId, path] of [["bank-balance", "bank"], ["profit", "reports"], ["set-aside", "calendar"]]) await expect(page.getByTestId(testId).getByRole("link").first(), testId).toHaveAttribute("href", `/business/${id}/${path}?locale=en`);
 
       for (const testId of ["bank-balance", "profit", "next-obligations", "set-aside", "set-aside-total", "assumptions", "attention"]) await expect(page.getByTestId(testId), testId).toHaveCount(1);
       await expect(page.getByTestId("set-aside")).toContainText("Estimate");
       await page.getByText("Where these figures come from", { exact: true }).click();
       await expect(page.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
-      await expect(page.getByText("Left out", { exact: true })).toBeVisible();
-      await expect(page.getByTestId("profit")).toContainText(/Profit this year|Loss this year/);
-      await expect(page.getByTestId("next-obligations").getByRole("listitem")).toHaveCount(3);
+      await expect(page.getByTestId("assumptions")).toContainText("Left out: ");
+      // The books are short of some money (lines with no category): the figure says so and never calls itself the year's profit.
+      await expect(page.getByTestId("profit")).toContainText("Result so far");
+      await expect(page.getByTestId("profit")).toContainText("Incomplete");
+      await expect(page.getByTestId("next-obligations").getByTestId("tax-date")).toHaveCount(3);
 
       // What waits comes before the figures, and its number is the one the list shows.
       const attention = page.getByTestId("attention");
       expect((await attention.boundingBox())!.y).toBeLessThan((await page.getByTestId("bank-balance").boundingBox())!.y);
-      const waiting = Number(/You have (\d+) things? to review/.exec(await attention.innerText())?.[1]);
-      expect(waiting).toBeGreaterThan(0);
+      // Without the number of the menu neither page gives one.
+      const said = await attention.innerText();
+      const waiting = /You have (\d+) things? to review/.exec(said)?.[1];
+      if (waiting === undefined) expect(said).toContain("You have something to review"); else expect(Number(waiting)).toBeGreaterThan(0);
+      expect(said).toMatch(/\d+ bank lines?/);
       await attention.getByRole("link", { name: "Review" }).click();
-      await expect(page.getByRole("heading", { level: 1, name: `To review (${waiting})` })).toBeVisible(first);
+      await expect(page.getByRole("heading", { level: 1, name: waiting === undefined ? "To review" : `To review (${waiting})`, exact: true })).toBeVisible(first);
       await close();
     });
 
@@ -85,20 +88,16 @@ for (const width of WIDTHS) {
       await expect(alertsIn(page)).toHaveCount(0);
 
       await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ ...NOTHING_WAITS, unavailableSources: 0 })));
-      await page.goto(`/business/${id}/inbox?locale=en`);
+      await page.goto(`/business/${world.bare}/inbox?locale=en`);
       await ready(page);
-      await expect(page.locator("#main")).toContainText("All up to date");
+      // With no bank and no answers it does not know that all is in order, so it does not say it.
+      await expect(page.locator("#main")).toContainText("Nothing is waiting for you");
+      await expect(page.locator("#main")).not.toContainText("All up to date");
       await expect(alertsIn(page)).toHaveCount(0);
       await page.route(/\/api\/businesses\/[^/]+\/activity/, (route) => route.fulfill(ok({ entries: [] })));
       await page.goto(`/business/${id}/activity?locale=en`);
       await ready(page);
       await expect(page.locator("#main")).toContainText("Nothing has happened yet");
-      await expect(alertsIn(page)).toHaveCount(0);
-      await page.route(/\/api\/businesses\/[^/]+\/obligations$/, (route) => route.fulfill(ok({ today: "2026-12-07", periods: [], warnings: [] })));
-      await page.goto(`/business/${id}/calendar?locale=en`);
-      await ready(page);
-      await expect(page.locator("#main")).toContainText("Nothing falls due in the next 12 months");
-      await expect(page.locator("#main").getByRole("link", { name: "Change the business profile" }).first()).toHaveAttribute("href", /\/profile\?locale=en/);
       await expect(alertsIn(page)).toHaveCount(0);
       await page.route(/\/api\/businesses\/[^/]+\/monthly/, (route) => route.fulfill(ok({ month: "2026-11", range: { from: "2026-11-01", to: "2026-11-30" }, steps: [], allDone: true })));
       await page.goto(`/business/${id}/monthly?locale=en`);
@@ -112,8 +111,9 @@ for (const width of WIDTHS) {
       diagnostics.allowConsoleError(/status of 403/, 20);
       const { page, close } = await openOwner(browser, world, width);
       const id = world.ids.A;
-      for (const path of ["inbox", "monthly", "activity", "calendar", "profile"]) {
-        await page.route(new RegExp(`/api/businesses/[^/]+/(${path === "calendar" ? "obligations" : path})(\\?.*)?$`), (route) => route.request().method() === "GET" ? route.fulfill({ status: 403, contentType: "application/json", body: "{}" }) : route.continue());
+      // Dates is read on the server: its own refusal and its empty state are in tests/unit/experience/calendar-page.test.tsx.
+      for (const path of ["inbox", "monthly", "activity", "profile"]) {
+        await page.route(new RegExp(`/api/businesses/[^/]+/(${path})(\\?.*)?$`), (route) => route.request().method() === "GET" ? route.fulfill({ status: 403, contentType: "application/json", body: "{}" }) : route.continue());
         await page.goto(`/business/${id}/${path}?locale=en`, { timeout: 90_000 });
         await expect(page.locator("#main")).toContainText("You cannot open this", first);
         await expect(page.locator("#main").getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", `/business/${id}?locale=en`);
@@ -146,7 +146,7 @@ test.describe("inbox", () => {
     await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.locator("#main")).toContainText("could not be loaded");
-    await expect(page.locator("#main")).not.toContainText("All up to date");
+    await expect(page.locator("#main")).not.toContainText(/All up to date|Nothing is waiting for you/);
     await close();
   });
 
@@ -157,7 +157,7 @@ test.describe("inbox", () => {
     await ready(page);
     const items = page.getByTestId("inbox-item");
     await expect(items.first()).toBeVisible(first);
-    const late = await items.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-overdue") === "true"));
+    const late = await items.evaluateAll((rows) => rows.map((row) => row.querySelector(".lh-late") !== null));
     expect(late).toEqual([...late].sort((left, right) => Number(right) - Number(left)));
     if (late[0]) await expect(items.first()).toContainText("Overdue");
     // The whole row is the link.
@@ -166,7 +166,7 @@ test.describe("inbox", () => {
     await expect(items.first().getByRole("button")).toHaveCount(0);
     await page.goto(`/business/${id}/settings/advanced?locale=en`, { timeout: 90_000 });
     await ready(page);
-    await page.getByText("Where the app stops").click();
+    await page.getByText("What the app does not decide for you").click();
     const stops = page.getByTestId("app-stops");
     await expect(stops.getByRole("link", { name: /Official guidance/ }).first()).toHaveAttribute("target", "_blank");
     await expect(stops.getByRole("link", { name: /Hand your books to your accountant|Download a pack for your accountant/ }).first()).toBeVisible();
@@ -199,7 +199,7 @@ test.describe("monthly", () => {
     for (let index = 0; index < count; index += 1) {
       const step = open.nth(index);
       const title = (await step.getAttribute("data-step")) ?? "";
-      await expect(step.getByRole("link"), title).toHaveCount(1);
+      await expect(step.locator("xpath=ancestor-or-self::li[1]").getByRole("link"), title).toHaveCount(1);
     }
     await expect(page.locator("#main [role=alert]")).toHaveCount(0);
     await close();
@@ -243,7 +243,7 @@ test.describe("explain", () => {
     const rules = page.locator("#main h3");
     await expect(rules.first()).toHaveText("GST standard rate");
     await expect(page.locator("#main dl").first()).toContainText("5%");
-    await expect(page.locator('#main a[target="_blank"]')).toHaveCount(3);
+    await expect(page.locator('#main a[target="_blank"]')).toHaveCount(2);
     // The unknown figure is the one 404 this test provokes.
     diagnostics.allowConsoleError(/status of 404/);
     await page.goto(`/business/${id}/explain/nope?locale=en`);
@@ -260,52 +260,48 @@ test.describe("calendar", () => {
     const id = world.ids.A;
     await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 90_000 });
     await ready(page);
-    await expect(page.getByRole("heading", { level: 2, name: /^(Overdue|Next 30 days) \(\d+\)$/ }).first()).toBeVisible(first);
-    const row = page.locator("#main li").filter({ has: page.locator("summary h3") }).first();
-    const title = await row.getByRole("heading", { level: 3 }).innerText();
-    expect(title).toMatch(/January|February|March|April|May|June|July|August|September|October|November|December|Oct to Dec|Jan to Mar|Apr to Jun|Jul to Sep|\d{4}/);
+    await expect(page.getByRole("heading", { level: 2, name: /^(Overdue|Next 60 days) \(\d+\)$/ }).first()).toBeVisible(first);
+    // The employer return is due every month, so there is always one near.
+    const row = page.locator('#main li[id^="date-employer_return:"]').first();
+    const rowId = await row.getAttribute("id");
+    const title = await row.locator(".lh-row-title").first().innerText();
+    expect(title).toMatch(/January|February|March|April|May|June|July|August|September|October|November|December/);
     await expect(page.locator("#main")).toContainText("Not tax advice.");
     // The status select holds exactly the six statuses.
-    await row.locator("summary").first().click();
-    await row.getByText("Update status").click();
+    await row.locator(".lh-row-title").first().click();
+    await row.locator("summary").filter({ hasText: "Another status" }).click();
     const statuses = Object.values(profileEn.status);
-    await expect(row.getByLabel("Status").locator("option")).toHaveText(statuses);
+    await expect(row.getByLabel("Update status").locator("option")).toHaveText(statuses);
     // A refused change is told in words, in the row.
     await page.route(/\/obligations$/, (route) => route.request().method() === "PATCH" ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: { code: "INVALID_TRANSITION" } }) }) : route.continue());
-    await row.getByLabel("Status").selectOption({ label: "Filed" });
+    await row.getByLabel("Update status").selectOption({ label: "Filed" });
     await expect(row.getByLabel("Filed on")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
     await expect(row.getByLabel(/Reference/)).toBeVisible();
     await row.getByRole("button", { name: /^Save/ }).click();
     await expect(row.getByRole("alert")).toContainText("The status cannot go straight to that step");
     await expect(row.getByRole("alert")).not.toContainText("INVALID_TRANSITION");
     await page.unroute(/\/obligations$/);
-    // The real change moves the row to the closed group.
+    // Sent is not done while the payment has not been said: the row stays and asks for it.
     await row.getByRole("button", { name: /^Save/ }).click();
     await expectToast(page, /Saved\./);
-    await expect(page.locator("details", { hasText: /Filed or paid \(\d+\)/ }).first()).toContainText(title);
+    await expect(row).toContainText("Did you have to pay anything?");
+    await row.locator(".lh-row-title").first().click();
+    await row.getByRole("button", { name: /^I've paid it/ }).click();
+    await row.getByRole("button", { name: "Save", exact: true }).click();
+    await expectToast(page, `${title}. Saved.`);
+    // Both said, it goes to the closed group.
+    await page.locator("#calendar-done > details > summary").click();
+    await expect(page.locator("#calendar-done")).toContainText(title);
+    await expect(page.locator(`#calendar-done [id="${rowId}"]`)).toHaveCount(1);
     // Reminders: success is a toast, failure an alert.
+    await page.locator("#calendar-more > details > summary").click();
     await page.getByRole("button", { name: "Send reminders" }).click();
     await expectToast(page, /reminder|Nothing was due/);
     await page.route(/\/obligations\/reminders$/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
     await page.getByRole("button", { name: "Send reminders" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The reminders were not sent" })).toBeVisible();
-    await page.getByRole("link", { name: "Change the business profile" }).click();
+    await page.locator("#calendar-more").getByRole("link", { name: "Change the business profile" }).click();
     await expect(page).toHaveURL(/\/profile\?locale=en/);
-    await close();
-  });
-
-  test("a limit warning shows its figures, its actions and a link to Filings", async ({ browserWithDiagnostics: browser }) => {
-    const { page, close } = await openOwner(browser, world, "390");
-    const id = world.ids.A;
-    await page.route(/\/obligations$/, (route) => route.fulfill(ok({ today: "2026-12-07", periods: [], warnings: [{ kind: "accountant_guidance", level: "reached", currentPence: 30000000, limitPence: 25000000, actions: ["continue", "export_handoff_pack"] }] })));
-    await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 90_000 });
-    await ready(page);
-    const main = page.locator("#main");
-    await expect(main).toContainText("Your turnover is above the level");
-    await expect(main).toContainText("£300,000.00");
-    await expect(main).toContainText("£250,000.00");
-    await expect(main).toContainText("What you can do");
-    await expect(main.getByRole("link", { name: "Go to “For your accountant”" })).toHaveAttribute("href", new RegExp(`/business/${id}/year`));
     await close();
   });
 });
@@ -313,9 +309,12 @@ test.describe("calendar", () => {
 test.describe("profile", () => {
   const label = (key: string) => (profileEn.page.fields as Record<string, string>)[key];
   const puts = (page: Page) => { const seen: Array<{ body: any }> = []; page.on("request", (request) => { if (request.method() === "PUT" && /\/profile$/.test(request.url())) seen.push({ body: JSON.parse(request.postData() ?? "{}") }); }); return seen; };
-  const save = (page: Page) => page.getByRole("button", { name: "Save answers" });
+  /** Each part of the page is saved on its own. */
+  const save = (page: Page, part: string) => page.getByRole("button", { name: new RegExp(`^Save ?: ${part}$`) });
+  const missing = (page: Page) => page.locator('section[aria-labelledby="profile-missing"]');
+  const answer = (page: Page, block: string) => page.getByTestId(`answer-${block}`);
   /** An answered question is a line with "Change" until the owner asks for its field. */
-  const change = (page: Page, key: string) => page.locator(`[data-answer="${key}"]`).getByRole("button", { name: /^Change/ }).click();
+  const change = (page: Page, key: string) => answer(page, key).getByRole("button", { name: /^Change/ }).click();
 
   test("a saved change is announced once, kept on reload and focus moves to the result", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
@@ -325,10 +324,19 @@ test.describe("profile", () => {
     await openAllDisclosures(page);
     const sent = puts(page);
     await page.getByLabel(label("stock_held"), { exact: true }).selectOption({ label: "Yes" });
-    await save(page).click();
-    await expectToast(page, "Saved. 1 change applies from");
+    await save(page, "Not used yet").click();
+    await expectToast(page, /^Saved\./);
     expect(sent).toHaveLength(1);
-    expect(await page.evaluate(() => document.activeElement?.textContent ?? "")).toContain("Your profile");
+    await expect(save(page, "Not used yet")).toBeFocused();
+    // An answer that changes says from when.
+    await page.getByLabel(label("stock_held"), { exact: true }).selectOption({ label: "No" });
+    await save(page, "Not used yet").click();
+    await expectToast(page, "Saved. Applies from");
+    expect(sent).toHaveLength(2);
+    await page.getByLabel(label("stock_held"), { exact: true }).selectOption({ label: "Yes" });
+    await save(page, "Not used yet").click();
+    await expect.poll(() => sent.length).toBe(3);
+    await expect(save(page, "Not used yet")).toBeEnabled();
     await page.reload();
     await ready(page);
     await openAllDisclosures(page);
@@ -342,19 +350,19 @@ test.describe("profile", () => {
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
-    await save(page).click();
+    await save(page, "Not used yet").click();
     await expect(page.locator("#main")).toContainText("Nothing has changed, so nothing was saved.");
     expect(sent).toHaveLength(0);
     // Store a trading name, then empty it.
     await page.getByLabel(label("trading_name"), { exact: true }).fill("Harbour Bakes");
-    await save(page).click();
+    await missing(page).getByRole("button", { name: "Save", exact: true }).click();
     await expectToast(page, "Saved.");
     expect(sent).toHaveLength(1);
-    await expect(page.locator('[data-answer="trading_name"]')).toContainText("Harbour Bakes");
+    await expect(answer(page, "trading_name")).toContainText("Harbour Bakes");
     await change(page, "trading_name");
     await expect(page.getByLabel(label("trading_name"), { exact: true })).toBeFocused();
     await page.getByLabel(label("trading_name"), { exact: true }).fill("");
-    await save(page).click();
+    await answer(page, "trading_name").getByRole("button", { name: "Save", exact: true }).click();
     const field = page.getByLabel(label("trading_name"), { exact: true });
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("#main")).toContainText("cannot be removed");
@@ -381,22 +389,32 @@ test.describe("profile", () => {
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
+    const reminders = "Licence, renewals and reminders";
     const days = page.getByLabel(label("reminder_lead_days"), { exact: true });
     await days.fill("abc");
-    await save(page).click();
+    await save(page, reminders).click();
     await expect(days).toHaveAttribute("aria-invalid", "true");
     expect(sent).toHaveLength(0);
     await days.fill("30, 7");
-    await save(page).click();
+    await save(page, reminders).click();
     await expectToast(page, "Saved.");
     expect(sent[0].body.answers).toContainEqual(expect.objectContaining({ key: "reminder_lead_days", value: "30,7" }));
-    // An answer dated next year is saved, and the page says it still shows today's answer.
+    // An answer that changes next year is saved, and the page says it still shows today's answer.
+    const vehicles = page.getByLabel(label("vehicles"), { exact: true });
+    await vehicles.selectOption({ label: "Yes" });
+    await save(page, "Not used yet").click();
+    await expect.poll(() => sent.length).toBe(2);
+    await expect(save(page, "Not used yet")).toBeEnabled();
+    await vehicles.selectOption({ label: "No" });
+    await expect(page.getByText("Applies from today")).toBeVisible();
+    await page.getByRole("button", { name: "Change date" }).click();
     const next = `${new Date().getFullYear() + 1}-03-01`;
-    await page.getByLabel("These answers apply from").fill(next);
-    await page.getByLabel(label("vehicles"), { exact: true }).selectOption({ label: "Yes" });
-    await save(page).click();
+    await page.getByLabel("Applies from", { exact: true }).fill(next);
+    await save(page, "Not used yet").click();
     await expect(page.locator("#main")).toContainText("Saved for");
     await expect(page.locator("#main")).toContainText("the fields still show today's answer");
+    expect(sent[2].body.answers).toContainEqual(expect.objectContaining({ key: "vehicles", value: "false", effectiveFrom: next }));
+    await expect(vehicles).toHaveValue("true");
     await close();
   });
 
@@ -406,15 +424,15 @@ test.describe("profile", () => {
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
-    await page.getByRole("button", { name: /^Remove.*Tax reference/ }).click();
-    await expect(page.locator("#main")).toContainText("This number will be removed when you save.");
-    await expect(page.getByRole("button", { name: /^Keep it/ })).toBeVisible();
-    await save(page).click();
+    const tin = answer(page, "id:tin");
+    await tin.getByRole("button", { name: /^Change/ }).click();
+    await tin.getByRole("button", { name: /^Remove.*Tax reference/ }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Keep the numbers" }).click();
+    await expect(dialog).toBeHidden();
     expect(sent).toHaveLength(0);
-    await save(page).click();
+    await tin.getByRole("button", { name: /^Remove.*Tax reference/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove and save" }).click();
     await expectToast(page, "Saved.");
     expect(sent).toHaveLength(1);
@@ -428,11 +446,24 @@ test.describe("profile", () => {
     await ready(page);
     await openAllDisclosures(page);
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(0);
+    const sent = puts(page);
     await change(page, "legal_form");
     await page.getByLabel(label("legal_form"), { exact: true }).selectOption({ label: "Company" });
-    await openAllDisclosures(page);
-    while (await page.locator("[data-answer] button", { hasText: "Change" }).count() > 0) await page.locator("[data-answer] button", { hasText: "Change" }).first().click();
+    // The rest of the page follows an answer once it is saved.
+    // A change of legal form asks since when, and nothing is sent without the day.
+    await answer(page, "legal_form").getByRole("button", { name: "Save", exact: true }).click();
+    const since = answer(page, "legal_form").getByLabel("Since when?", { exact: true });
+    await expect(since).toHaveAttribute("aria-invalid", "true");
+    expect(sent).toHaveLength(0);
+    await since.fill(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date()));
+    await answer(page, "legal_form").getByRole("button", { name: "Save", exact: true }).click();
+    await expectToast(page, "Saved. Applies from");
+    await expect(answer(page, "legal_form")).toContainText("Company");
+    await missing(page).getByLabel(label("retail_business"), { exact: true }).selectOption({ label: "Yes" });
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(1);
+    await openAllDisclosures(page);
+    const closed = page.locator('[data-testid^="answer-"] .lh-row-end button').filter({ hasText: /^(Change|Add)/ });
+    while (await closed.count() > 0) await closed.first().click();
     const fields = profileEn.page.fields as Record<string, string>;
     for (const [key, text] of Object.entries(fields)) {
       // The renewal date is only asked of a business that holds a licence.
@@ -443,12 +474,12 @@ test.describe("profile", () => {
     await expect(page.getByRole("group", { name: fields.takings_methods })).toBeVisible();
     for (const text of ["Bank transfer", "Card machine", "Cash", "Online payments"]) await expect(page.getByRole("checkbox", { name: text })).toBeVisible();
     for (const text of Object.values(profileEn.page.identifierLabels)) await expect(page.getByLabel(text, { exact: true })).toHaveCount(1);
-    const sent = puts(page);
     await page.getByLabel(label("retail_turnover_pence"), { exact: true }).fill("250000");
-    await save(page).click();
-    await expectToast(page, "Saved.");
-    expect(sent[0].body.answers).toContainEqual(expect.objectContaining({ key: "retail_turnover_pence", value: "25000000" }));
-    await page.locator("#main").getByRole("link", { name: "Dates", exact: true }).click();
+    await missing(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1].body.answers).toContainEqual(expect.objectContaining({ key: "retail_turnover_pence", value: "25000000" }));
+    // With questions still to answer, the way to the dates comes with the toast; with none, it stands beside the profile.
+    await page.locator(".lh-toast-region .lh-toast").getByRole("button", { name: "See your dates", exact: true }).last().click();
     await expect(page).toHaveURL(/\/calendar\?locale=en/);
     await close();
   });

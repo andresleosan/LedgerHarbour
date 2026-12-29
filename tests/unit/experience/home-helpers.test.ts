@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { messages } from "../../../src/i18n/config";
 import { FIGURES, FIGURE_KEYS } from "../../../src/modules/experience/explain";
-import { groupPeriods } from "../../../src/modules/experience/ui/calendar-groups";
 import { obligationTitle, periodLabel } from "../../../src/modules/experience/ui/period-label";
 import { daysInMonth, normalizeLeadDays, planProfileSave } from "../../../src/modules/experience/ui/profile-save";
 import { ruleTitle, ruleValue } from "../../../src/modules/experience/ui/rule-display";
@@ -90,24 +89,6 @@ describe("rule display", () => {
       const names = messages[locale].experience.explain.figureNames as Record<string, string>;
       for (const key of FIGURE_KEYS) expect(names[key.replace(/\./g, "_")], `${locale} ${key}`).toBeTruthy();
     }
-  });
-});
-
-describe("groupPeriods", () => {
-  const rows = [
-    { id: "a", status: "not_started", dueDate: "2026-12-01" },
-    { id: "b", status: "not_started", dueDate: "2026-12-07" },
-    { id: "c", status: "ready_to_review", dueDate: "2027-01-06" },
-    { id: "d", status: "not_started", dueDate: "2027-01-07" },
-    { id: "e", status: "filed", dueDate: "2026-11-01" },
-    { id: "f", status: "paid", dueDate: "2027-06-01" },
-  ];
-  it("sorts by due date and status, keeping the server order", () => {
-    const groups = groupPeriods(rows, "2026-12-07");
-    expect(groups.overdue.map((row) => row.id)).toEqual(["a"]);
-    expect(groups.soon.map((row) => row.id)).toEqual(["b", "c"]);
-    expect(groups.later.map((row) => row.id)).toEqual(["d"]);
-    expect(groups.done.map((row) => row.id)).toEqual(["e", "f"]);
   });
 });
 

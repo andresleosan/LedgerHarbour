@@ -8,13 +8,14 @@
   "forbidden": "You do not have access to the year end for this business.",
   "year": "Year",
   "status": {
-    "approved": "Approved and locked on {date}.",
     "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand.",
     "fingerprint": "Approval fingerprint",
-    "locked": "This year is approved and locked. Reopen it to change anything.",
     "badgeApproved": "Approved",
     "badgeReopened": "Reopened",
-    "badgeNot": "Not approved"
+    "badgeNot": "Not approved",
+    "notOver": "This year ends on {end}. You can get ahead now and close it from {from}.",
+    "closed": "Year closed on {date}.",
+    "next": "Next: prepare your tax return"
   },
   "checks": {
     "done": "Done",
@@ -54,9 +55,7 @@
       "assets_reviewed": "Check the list of things the business owns and confirm it.",
       "bank": "Bank statements are missing, or something does not match them.",
       "mark_reviewed": "Your statements add up. They still have to be marked as checked.",
-      "add_balances": "A statement is missing its balances: what the account held at the start and at the end.",
-      "link_headings": "Some headings from your accountant's workbook are not linked to a category.",
-      "books_behind": "Some entries are missing from your figures: the books have to be updated."
+      "add_balances": "A statement is missing its balances: what the account held at the start and at the end."
     },
     "fix": {
       "suspense_nil": "Sort those payments",
@@ -68,18 +67,19 @@
       "unpaid_suppliers_confirmed": "Check the lists",
       "unpaid_customers_confirmed": "Check the lists",
       "unpaid_lists_confirmed": "Check the lists",
-      "gst_periods_filed": "Go to GST",
+      "gst_periods_filed": "Go to Returns",
       "payroll_tied": "Go to Staff pay",
       "stock_entered": "Enter the stock count",
       "assets_reviewed": "Review the assets",
       "mark_reviewed": "Go to Accounts and statements",
       "add_balances": "Go to Accounts and statements",
-      "link_headings": "Link the headings"
+      "link_headings": "Link the categories"
     },
     "pendingOne": "1 thing left",
     "pending": "{count} things left",
     "fineOne": "1 check is fine",
-    "fine": "{count} checks are fine"
+    "fine": "{count} checks are fine",
+    "everything": "Everything is done. You can close {year}."
   },
   "unpaid": {
     "title": "Unpaid on the last day of the year",
@@ -94,17 +94,23 @@
     "reference": "Reference",
     "date": "Date",
     "amount": "Amount",
-    "noName": "No name"
+    "noName": "No name",
+    "summary": "You owe {owed} ({n}) · Customers owe you {owing} ({m})",
+    "wrong": "Something wrong? Fix it in",
+    "purchases": "Purchases",
+    "sales": "Sales",
+    "or": "or"
   },
   "stock": {
     "title": "Stock",
     "why": "Stock you still hold at the end of the year is not a cost of this year. Count it at what it cost you.",
-    "label": "Stock on the last day, at cost (GBP)",
     "save": "Save the count",
     "opening": "Opening stock",
     "purchases": "Purchases",
     "closing": "Closing stock",
-    "sold": "Cost of what you sold"
+    "sold": "Cost of what you sold",
+    "question": "What was your stock worth on {date}, at what it cost you?",
+    "nothing": "I have no stock"
   },
   "assets": {
     "title": "Things the business owns",
@@ -112,7 +118,7 @@
     "none": "No assets in the register.",
     "description": "What it is",
     "date": "Bought on",
-    "cost": "Cost (GBP)",
+    "cost": "Cost",
     "rate": "Depreciation a year (%)",
     "car": "A car",
     "private": "Private use (%)",
@@ -123,7 +129,7 @@
     "depreciation": "Work out depreciation",
     "soldTitle": "An asset was sold",
     "soldDate": "Sold on",
-    "soldFor": "Sold for (GBP)",
+    "soldFor": "Sold for",
     "sold": "Record the sale",
     "choose": "Choose an asset",
     "steps": [
@@ -140,25 +146,35 @@
         "hint": "If you are not sure, leave both empty: your accountant can tell you."
       }
     ],
-    "addTitle": "Add something you bought"
+    "addTitle": "Add something you bought",
+    "workings": "Workings"
   },
   "bridge": {
-    "title": "Taxable profit",
+    "title": "Profit for tax",
     "why": "Some costs do not count for tax, and allowances take the place of depreciation. Tap an amount to see how it was worked out.",
     "profit": "Profit in your books",
     "addBack": "Add",
     "allowances": "Capital allowances",
     "losses": "Losses brought forward",
-    "taxable": "Taxable profit",
+    "taxable": "Profit for tax",
     "guidance": "Official guidance",
-    "question": "{label}",
     "yes": "Yes",
     "no": "No",
     "unanswered": "Not answered yet: this is not counted either way.",
-    "answered": "Answered. Choose again to change it."
+    "answered": "Answered. Choose again to change it.",
+    "soFar": "So far {amount}",
+    "lossSoFar": "Loss so far {amount}",
+    "loss": "Loss {amount}",
+    "entertaining": "Was the {amount} on entertaining only to win or keep customers?",
+    "lines": {
+      "notAllowable": "Does not count for tax: {name}",
+      "private": "Private part of {name}",
+      "capital": "Equipment entered as a cost: {name}",
+      "balancing": "Adjustment for things you sold"
+    }
   },
   "prepayments": {
-    "title": "Paid in advance and owed but not invoiced",
+    "title": "Costs to move between years",
     "why": "A cost that covers months after the year end belongs partly to next year.",
     "proposal": "{description}: {amount} {kind}",
     "prepayment": "paid in advance",
@@ -173,13 +189,13 @@
     "toSort": "{count} to look at"
   },
   "opening": {
-    "title": "Opening position",
+    "title": "If you were trading before",
     "why": "If you already traded before using this app, enter where the books stood the day before this year began. Your capital is worked out from the rest.",
-    "bank": "Balance of {name} (GBP)",
+    "bank": "Balance of {name}",
     "supplierRef": "An unpaid supplier invoice: reference",
     "supplierDate": "Invoice date",
-    "supplierAmount": "Amount (GBP)",
-    "stock": "Stock at cost (GBP)",
+    "supplierAmount": "Amount",
+    "stock": "Stock at cost",
     "save": "Save the opening position",
     "saved": "Saved. Your capital is {amount}.",
     "inCredit": "In credit",
@@ -197,8 +213,7 @@
         "title": "Did you owe a supplier?",
         "hint": "It is all on their invoice. Leave it empty if you owed nothing."
       }
-    ],
-    "side": "Only if you were already trading"
+    ]
   },
   "approve": {
     "title": "Approve the year",
@@ -215,8 +230,9 @@
     "cancel": "Not yet",
     "reopenConfirmTitle": "Reopen {range}?",
     "keepLocked": "Keep it locked",
-    "notYetOne": "Not yet: 1 thing is left. Solve it or leave a note.",
-    "notYet": "Not yet: {count} things are left. Solve them or leave a note on each one."
+    "left": "{count} things left. Do them, or leave a note on each one.",
+    "leftOne": "1 thing left. Do it, or leave a note.",
+    "notOver": "The year is not over: you will not be able to add anything up to {end}."
   },
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",
@@ -265,5 +281,6 @@
     "customersNotConfirmed": "The lists were confirmed, but the customer side could not be recorded. Press the button again.",
     "default": "That could not be done. Try again in a moment."
   },
-  "forbiddenTitle": "No access"
+  "forbiddenTitle": "No access",
+  "onlyIf": "Only if it applies to you"
 }

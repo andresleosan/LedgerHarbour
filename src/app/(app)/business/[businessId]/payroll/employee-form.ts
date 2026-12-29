@@ -1,7 +1,9 @@
 import type { WageLine } from "@/modules/payroll/wage-payments";
-import type { messages } from "@/i18n/config";
+import { messages, type SupportedLocale } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
+import { dueText, type DueText } from "@/ui/due-text";
+import { formatDate } from "@/ui/format";
 import { cleanMagnitude } from "@/ui/primitives/amount-text";
 
 /** What the employee form holds while the person types: every field is text, so nothing is lost on the way. */
@@ -181,6 +183,19 @@ export function blockedEmployees(
 ): EmployeeView[] {
   return employees.filter((employee) => !employee.identifiersComplete && runs.some((run) => run.status === "posted" && run.period === month && run.lines.some((line) => line.employeeId === employee.id)));
 }
+
+/** When the employer return of a month is due, and when it was sent and its two payments made. */
+export interface ReturnDates { dueDate: string; filedOn: string | null; paidOn: string | null }
+
+/** When what is left of a month is due; null when nothing is left. What was due before the business came in is not called overdue. */
+export function returnDue(dates: ReturnDates | null | undefined, today: string, joinedOn: string | null, locale: SupportedLocale): DueText | null {
+  if (!dates || (dates.filedOn && dates.paidOn)) return null;
+  if (joinedOn !== null && dates.dueDate < joinedOn && dates.dueDate < today) return { text: messages[locale].experience.inbox.wasDue.replace("{date}", formatDate(dates.dueDate, locale)), late: false };
+  return dueText(dates.dueDate, today, locale);
+}
+
+/** Months are written small in Spanish; a sentence starts with a capital. */
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const isMonth = (text: string) => MONTH.test(text);
 

@@ -21,8 +21,8 @@ const PAGES: Partial<Record<ObligationKind, string>> = {
 
 type Guide = { what: string; need: readonly string[]; how: string };
 
-/** "What do I need?" for one deadline: what it is, what to have ready and how it is done. Nothing for an unknown kind. */
-export function DeadlineGuide({ kind, title, locale }: { kind: string; title: string; locale: SupportedLocale }) {
+/** "What do I need?" for one deadline: what it is, what to have ready and how it is done. Nothing for an unknown kind. `intro` is off where the page already says what it is. */
+export function DeadlineGuide({ kind, title, locale, intro = true }: { kind: string; title: string; locale: SupportedLocale; intro?: boolean }) {
   const copy = messages[locale].setup.guide;
   const guide = (copy.kinds as Record<string, Guide | undefined>)[kind];
   if (!guide) return null;
@@ -31,7 +31,7 @@ export function DeadlineGuide({ kind, title, locale }: { kind: string; title: st
     <details className="lh-disclosure" data-guide={kind}>
       <summary><span>{copy.open}<span className="sr-only"> {title}</span></span></summary>
       <div className={styles.disclosureBody}>
-        <p className={styles.text}>{guide.what}</p>
+        {intro ? <p className={styles.text}>{guide.what}</p> : null}
         <p className={`${styles.text} ${styles.strong}`}>{copy.have}</p>
         <ul>{guide.need.map((item) => <li key={item}>{item}</li>)}</ul>
         <p className={`${styles.text} ${styles.strong}`}>{copy.how}</p>

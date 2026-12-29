@@ -14,16 +14,27 @@
     "retry": "Try again",
     "back": "Back",
     "sample": "Sample data",
-    "newTab": "(opens in a new tab)"
+    "newTab": "(opens in a new tab)",
+    "view": "View",
+    "undo": "Undo",
+    "copy": "Copy",
+    "copyWhat": "Copy {what}",
+    "copied": "Copied",
+    "copyFailed": "We could not copy it. Select the text and copy it by hand.",
+    "moreFor": "More actions for {name}"
+  },
+  "due": {
+    "on": "Due {date}",
+    "today": "Due today",
+    "late": "Overdue since {date}"
   },
   "shell": {
     "skipToContent": "Skip to content",
     "workspace": "Workspace",
     "menu": "Menu",
     "more": "More",
-    "chooseBusiness": "Choose a business",
-    "chooseBusinessHint": "Choose a business to see its pages",
     "switchBusiness": "Switch business",
+    "allBusinesses": "All my businesses",
     "businesses": "Businesses",
     "inactive": "Inactive",
     "language": "Language",
@@ -38,8 +49,8 @@
       "year": "For your accountant",
       "accounts": "Bank and year",
       "members": "People",
-      "categories": "Invoice categories",
-      "reader": "Reader",
+      "categories": "Categories",
+      "reader": "Reading papers",
       "advanced": "Advanced",
       "portfolio": "My businesses",
       "admin": "Administration"
@@ -62,15 +73,17 @@
       "contacts": "Suppliers",
       "bank": "Accounts and statements",
       "calendar": "Dates",
+      "filings": "Returns",
+      "year-end": "Year end",
       "profile": "Business"
     },
     "advanced": {
       "title": "Advanced",
-      "description": "Settings you will hardly ever need.",
+      "description": "Your backup, and things you will hardly ever need.",
       "workbook": "Your accountant's workbook",
-      "workbookHint": "The Excel file the app fills in for your accountant.",
-      "chart": "Book categories",
-      "chartHint": "The headings your accounts add up under.",
+      "workbookHint": "Only if your accountant gave you an Excel file.",
+      "chart": "Where categories add up",
+      "chartHint": "Which line of your accounts each category goes to.",
       "currencies": "Currencies",
       "currenciesHint": "The currencies of your invoices.",
       "projects": "Projects",
@@ -85,14 +98,9 @@
       "profile": "Your details and what decides your taxes.",
       "accounts": "Your bank and cash accounts, and the dates of your year.",
       "members": "Who has access and what they can do.",
-      "categories": "The ones you choose when you review an invoice.",
-      "reader": "How your papers are read.",
-      "advanced": "Workbook for your accountant, currencies, backup."
-    },
-    "groups": {
-      "money": "Money",
-      "tax": "Tax and reports",
-      "business": "Business"
+      "categories": "The ones you choose for invoices and bank lines.",
+      "reader": "What goes in by itself and what waits for you.",
+      "advanced": "Backup, your accountant's Excel, currencies."
     }
   },
   "platform": {
@@ -123,8 +131,7 @@
     "nameHint": "The name of your bank, for example",
     "cashHint": "For example, Till",
     "needsName": "Give the account a name",
-    "withYear": "We also open your accounting year: {range}. You can change it in Settings, Bank and year.",
-    "accountFirst": "Add the business's bank or cash account and you can start."
+    "withYear": "We also open your accounting year: {range}. You can change it in Settings, Bank and year."
   },
   "field": {
     "optional": "(optional)"

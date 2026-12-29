@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { SupportedLocale } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
-import { Button, Field, focusFirstInvalid, Notice, Textarea, TextInput, useToast } from "@/ui/primitives";
+import { Button, CopyButton, Field, focusFirstInvalid, Notice, Textarea, TextInput, useToast } from "@/ui/primitives";
 
 import { Fold } from "../calendar/Fold";
 import { todayIso } from "../sales/money-format";
@@ -18,6 +18,9 @@ export interface ImportSummarySectionProps {
   send: Send;
   reload(): Promise<void>;
 }
+
+/** The names the server reads the columns by. */
+const FIRST_LINE = "employee,gross,itis,primary,secondary,net";
 
 type Errors = { period?: string; runDate?: string; csv?: string };
 
@@ -66,7 +69,14 @@ export function ImportSummarySection({ copy, locale, send, reload }: ImportSumma
           <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className={styles.stack} aria-label={text.title}>
             <fieldset className={styles.bare} disabled={busy}>
               <div className={styles.stack}>
-                <p className={styles.muted}>{text.description}</p>
+                <div className={styles.stack}>
+                  <p className={styles.muted}>{text.description}</p>
+                  <div className={styles.firstLine}><code>{FIRST_LINE}</code><CopyButton text={FIRST_LINE} what={text.firstLine} /></div>
+                  <details className="lh-disclosure">
+                    <summary>{text.columnsTitle}</summary>
+                    <p className={styles.columns}>{text.columns}</p>
+                  </details>
+                </div>
                 <div className={styles.formGrid}>
                   <Field label={text.month} error={errors.period}>
                     {(control) => <TextInput {...control} type="month" value={period} onChange={(event) => { setPeriod(event.target.value); setAlready(null); }} />}

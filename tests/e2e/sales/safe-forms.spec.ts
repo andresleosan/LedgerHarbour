@@ -47,7 +47,7 @@ test("amounts typed key by key, an answer that never came and a reload", async (
 
   // Gone to another tab of the page and back after a reload: still there.
   await page.goto(`/business/${businessId}/sales?tab=payouts&locale=en`);
-  await expect(page.getByLabel("Card takings covered")).toBeVisible();
+  await expect(page.getByLabel("Card sales before fees")).toBeVisible();
   await page.goto(`/business/${businessId}/sales?locale=en`);
   await expect(invoice.getByText("This is where you left it.")).toBeVisible();
   await expect(invoice.getByLabel("Customer name")).toHaveValue("Example Hotel");
@@ -59,16 +59,18 @@ test("amounts typed key by key, an answer that never came and a reload", async (
   await page.reload();
   await expect(net).toHaveValue("1200");
   await invoice.getByRole("button", { name: "Create invoice" }).click();
-  await expect(page.locator(".lh-toast").filter({ hasText: "Example Hotel" })).toBeVisible();
+  // Made, it opens on its own page: it still has to be sent.
+  await expect(page).toHaveURL(/\/sales\/invoices\/[^/?]+\?/);
+  await expect(page.getByText(/^Invoice INV-\d{4} is ready\./)).toContainText("Example Hotel");
   expect(await count("invoices")).toBe(1);
-  await page.reload();
+  await page.goto(`/business/${businessId}/sales?locale=en`);
   await expect(page.getByRole("row").filter({ hasText: "Example Hotel" })).toBeVisible();
   await expect(page.getByText("This is where you left it.")).toHaveCount(0);
 
   await page.goto(`/business/${businessId}/sales?tab=payouts&locale=en`);
   const payout = page.locator("details").filter({ has: page.locator("summary", { hasText: "Record a payout" }) });
   await payout.getByLabel("Card provider").fill("Example Cards");
-  await payout.getByLabel("Card takings covered").fill("100");
+  await payout.getByLabel("Card sales before fees").fill("100");
   await loseAnswer(page, /\/sales\/settlements$/);
   const save = payout.getByRole("button", { name: "Record payout" });
   await save.click();
@@ -89,12 +91,14 @@ test("a credit note: the whole invoice only after saying so, and once when its a
   const credit = page.locator("details").filter({ has: page.getByRole("button", { name: "Issue credit note", includeHidden: true }) });
   await credit.locator("summary").click(firstCompile);
   const issue = credit.getByRole("button", { name: "Issue credit note" });
+  await credit.getByText(/^All of it \(£100\.00\)/).click();
   await issue.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toContainText("£100.00");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
+  await credit.getByText("Part of it", { exact: true }).click();
   await credit.getByLabel(/^Amount to take off/).fill("25");
   await loseAnswer(page, /\/credit-notes$/);
   await issue.click();
@@ -172,7 +176,8 @@ test("after an answer that never came: a correction asks first, and a second sal
   await create.click();
   await expect(dialog).toContainText("Example Cafe");
   await dialog.getByRole("button", { name: "Save another" }).click();
-  await expect(page.locator(".lh-toast").filter({ hasText: "Example Cafe" })).toBeVisible();
+  await expect(page).toHaveURL(/\/sales\/invoices\/[^/?]+\?/);
+  await expect(page.getByText(/^Invoice INV-\d{4} is ready\./)).toContainText("Example Cafe");
   expect((await invoices()).sort()).toEqual(["Example Cafe", "Example Cafe", "Example Hotel"]);
 });
 

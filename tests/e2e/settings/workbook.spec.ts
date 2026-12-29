@@ -4,6 +4,7 @@ import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../../fixtures/workb
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { moreAction, openMore } from "../helpers/more-menu";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -73,11 +74,11 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   await pickTemplate(page, template, false);
   await expectToast(page, "Workbook read.");
   await expect(templateSection).toContainText("accounts-2026.xlsx");
-  await expect(templateSection).toContainText("3 account sheets read");
-  await expect(templateSection).toContainText("Current Account: 30 lines you can fill");
-  await expect(templateSection).toContainText("Deposit Account: 14 lines you can fill");
-  await expect(templateSection).toContainText("Cash Float: 14 lines you can fill");
-  await expect(templateSection).toContainText("Headings: 16 added, 0 updated, 0 no longer in the workbook.");
+  await templateSection.getByText("3 account sheets read").click();
+  await expect(templateSection.getByText("Current Account: room for 30 lines")).toBeVisible();
+  await expect(templateSection.getByText("Deposit Account: room for 14 lines")).toBeVisible();
+  await expect(templateSection.getByText("Cash Float: room for 14 lines")).toBeVisible();
+  await expect(templateSection).toContainText("Categories: 16 added, 0 updated, 0 no longer in the workbook.");
 
   const advice = page.getByRole("region", { name: "What to tell your accountant" });
   await expect(advice).toContainText("3 formulas in the workbook point at something that was deleted");
@@ -89,13 +90,18 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   await expect(advice).not.toContainText("space");
   await expect(advice.getByRole("listitem")).toHaveCount(6);
 
-  const chart = page.getByRole("region", { name: "Headings", exact: true });
+  await expect(page.getByRole("button", { name: "Copy for my accountant" })).toBeVisible();
+
+  // What the workbook brought is on the page of categories, a tap away.
+  await page.locator("#main").getByRole("link", { name: /^Categories/ }).click();
+  await expect(page).toHaveURL(`/business/${businessId}/settings/categories?locale=en`, firstCompile);
+  const chart = page.getByRole("region", { name: "Your categories", exact: true });
   await expect(chart).toContainText("A line that shows only a number is spare");
   const row = (name: string) => chart.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
-  const group = (name: string) => chart.locator("details").filter({ has: page.locator("summary", { hasText: name }) });
+  const group = (name: string | RegExp) => chart.locator("details").filter({ has: page.locator("summary", { hasText: name }) });
 
-  // The group with the most headings is open by default; the others open on a tap.
-  await expect(group("Expenses")).toHaveAttribute("open", "");
+  // The costs are open by default; the others open on a tap.
+  await expect(group(/^Costs/)).toHaveAttribute("open", "");
   await expect(group("Income")).not.toHaveAttribute("open", "");
   await group("Income").locator("summary").click();
   await expect(group("Income")).toHaveAttribute("open", "");
@@ -106,73 +112,85 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   await expect(row("Sundry income")).toContainText("In the workbook: Sundry income");
   await expect(row("Sundry income")).toContainText("(ends with a space)");
 
-  await row("Sales").getByRole("button", { name: "Rename" }).click();
+  await moreAction(row("Sales"), "Rename");
   await chart.getByLabel("New name for Sales").fill("Shop sales");
   await chart.getByLabel("New name for Sales").press("Enter");
   await expectToast(page, "Renamed to Shop sales.");
   await expect(row("Shop sales")).toContainText("In the workbook: Sales");
-  await expect(row("Shop sales").getByRole("button", { name: "Rename" })).toBeFocused();
-  await row("Shop sales").getByRole("button", { name: "Rename" }).click();
+  await expect(row("Shop sales").getByRole("button", { name: "More actions for Shop sales" })).toBeFocused();
+  await moreAction(row("Shop sales"), "Rename");
   await chart.getByLabel("New name for Shop sales").fill("Discarded");
   await chart.getByLabel("New name for Shop sales").press("Escape");
   await expect(row("Shop sales")).toBeVisible();
   await expect(row("Discarded")).toHaveCount(0);
-  await expect(row("Shop sales").getByRole("button", { name: "Rename" })).toBeFocused();
+  await expect(row("Shop sales").getByRole("button", { name: "More actions for Shop sales" })).toBeFocused();
 
-  await expect(row("17")).toContainText("Not in use");
-  await row("17").getByRole("button", { name: "Use again" }).click();
+  const idle = group(/^Not in use/);
+  const unused = (name: string) => idle.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  await idle.locator("summary").click();
+  await moreAction(unused("17"), "Use again");
   await expectToast(page, "17 is in use again.");
-  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
+  await expect(unused("17")).toHaveCount(0);
 
-  // Stop using goes through the app dialog; Cancel keeps the heading in use.
-  await row("17").getByRole("button", { name: "Stop using" }).click();
-  const stopDialog = page.getByRole("dialog", { name: "Stop using 17?" });
-  await expect(stopDialog).toContainText("You can use it again at any time from this page.");
-  await stopDialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(stopDialog).toBeHidden();
-  await expect(row("17")).toContainText("In use");
-  await row("17").getByRole("button", { name: "Stop using" }).click();
-  await stopDialog.getByRole("button", { name: "Stop using" }).click();
+  // Stop using does not ask: the toast takes it back, and so does its own menu.
+  await moreAction(row("17"), "Stop using");
   await expectToast(page, "17 is no longer in use.");
-  await expect(row("17")).toContainText("Not in use");
-  await row("17").getByRole("button", { name: "Use again" }).click();
-  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
+  await expect(unused("17")).toHaveCount(1);
+  await page.locator(".lh-toast").filter({ hasText: "17 is no longer in use." }).getByRole("button", { name: "Undo" }).click();
+  await expect(unused("17")).toHaveCount(0);
+  await expect(row("17")).toBeVisible();
+  await moreAction(row("17"), "Stop using");
+  await expect(unused("17")).toHaveCount(1);
+  await moreAction(unused("17"), "Use again");
+  await expect(unused("17")).toHaveCount(0);
+  await expect(row("17")).toBeVisible();
 
   await expect(row("Motor - do not use")).toContainText("Blocked");
   await expect(row("Motor - do not use")).toContainText("The workbook marks it as not to be used.");
-  await expect(row("Motor - do not use").getByRole("button", { name: "Use again" })).toHaveCount(0);
-  await expect(row("Motor - do not use").getByRole("button", { name: "Stop using" })).toHaveCount(0);
+  const blocked = await openMore(row("Motor - do not use"));
+  await expect(blocked.getByRole("button", { name: "Rename" })).toBeVisible();
+  await expect(blocked.getByRole("button", { name: /^(Use again|Stop using)$/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(row("Phone")).toContainText("Blocked");
   await expect(row("Phone")).toContainText("Its total is added into the accounts twice.");
 
   await page.reload();
-  await expect(group("Expenses")).toHaveAttribute("open", "", firstCompile);
+  await expect(group(/^Costs/)).toHaveAttribute("open", "", firstCompile);
   await group("Income").locator("summary").click();
   await expect(row("Shop sales")).toBeVisible();
-  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
-  await expect(row("Motor - do not use")).toContainText("Blocked");
+  await expect(row("17")).toBeVisible();
+  await expect(unused("17")).toHaveCount(0);
+  await idle.locator("summary").click();
+  await expect(unused("Motor - do not use")).toContainText("Blocked");
+  await expectNoHorizontalOverflow(page);
 
+  await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
+  await expect(templateSection).toContainText("accounts-2026.xlsx", firstCompile);
   // Replace: the picker opens first, then a dialog names the file; Cancel discards it.
   await pickTemplate(page, template, true, false);
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(templateSection).not.toContainText("Headings: 0 added");
+  await expect(templateSection).not.toContainText("Categories: 0 added");
   await pickTemplate(page, template, true);
   await expectToast(page, "Workbook read.");
-  await expect(templateSection).toContainText("Headings: 0 added, 0 updated, 16 unchanged, 0 no longer in the workbook.");
-  await expect(row("Shop sales")).toBeVisible();
-
+  await expect(templateSection).toContainText("Categories: 0 added, 0 updated, 16 unchanged, 0 no longer in the workbook.");
   await expectNoHorizontalOverflow(page);
+  await page.goto(`/business/${businessId}/settings/categories?locale=en`);
+  await group("Income").locator("summary").click(firstCompile);
+  await expect(row("Shop sales")).toBeVisible();
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "El libro de tu contable" })).toBeVisible();
   const consejo = page.getByRole("region", { name: "Qué decirle a tu contable" });
   await expect(consejo).toContainText(/3 fórmulas de(l| el) libro apuntan a algo que se borró/);
   await expect(consejo).toContainText("Cash Float no se suma a las cuentas");
-  const plan = page.getByRole("region", { name: "Partidas", exact: true });
+  await expect(page.getByRole("button", { name: "Reemplazar libro" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.goto(`/business/${businessId}/settings/categories?locale=es`);
+  const plan = page.getByRole("region", { name: "Tus categorías", exact: true });
   await expect(plan.locator("summary").filter({ hasText: "Ingresos" })).toBeVisible();
+  await plan.locator("summary").filter({ hasText: /^Sin uso/ }).click();
   await expect(plan.getByRole("listitem").filter({ has: page.getByText("Motor - do not use", { exact: true }) })).toContainText("El libro indica que no se use.");
   await expect(plan.getByRole("listitem").filter({ has: page.getByText("Motor - do not use", { exact: true }) })).toContainText("Bloqueada");
-  await expect(page.getByRole("button", { name: "Reemplazar libro" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
@@ -193,11 +211,12 @@ test("a renamed heading in use is asked about once, with the answer already chos
   await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
   await pickTemplate(page, { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() }, false);
   await expectToast(page, "Workbook read.");
-  const row = page.getByRole("region", { name: "Headings", exact: true }).getByRole("listitem").filter({ has: page.getByText("Premises", { exact: true }) });
-  await row.getByRole("button", { name: "Rename" }).click();
+  await page.goto(`/business/${businessId}/settings/categories?locale=en`);
+  await moreAction(page.getByRole("region", { name: "Your categories", exact: true }).getByRole("listitem").filter({ has: page.getByText("Premises", { exact: true }) }), "Rename");
   await page.getByLabel("New name for Premises").fill("Shop rent");
   await page.getByLabel("New name for Premises").press("Enter");
   await expectToast(page, "Renamed to Shop rent.");
+  await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
 
   const headings = SYNTHETIC_HEADINGS.map((heading) => (heading.value === "Premises" ? { ...heading, value: "Rent and rates" } : heading));
   await pickTemplate(page, { name: "accounts-new.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate({ headings }) }, true);
@@ -207,5 +226,6 @@ test("a renamed heading in use is asked about once, with the answer already chos
   await form.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("region", { name: "The file", exact: true })).toContainText("accounts-new.xlsx");
   await expect(form).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Headings", exact: true })).toContainText("In the workbook: Rent and rates");
+  await page.goto(`/business/${businessId}/settings/categories?locale=en`);
+  await expect(page.getByRole("region", { name: "Your categories", exact: true })).toContainText("In the workbook: Rent and rates");
 });

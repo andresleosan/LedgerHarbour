@@ -19,7 +19,7 @@
   "steps": {
     "legalForm": {
       "question": "¿Cómo está registrado tu negocio?",
-      "hint": "Decide qué declaraciones presentas y cuándo",
+      "hint": "Unas preguntas y verás tus fechas. Esta decide qué declaraciones presentas.",
       "where": "Mira el nombre del negocio. Si acaba en Limited o Ltd, o tienes un certificado de constitución (certificate of incorporation), es una empresa. Si trabajas con tu propio nombre o con un nombre comercial, eres autónomo.",
       "label": "Tipo de negocio",
       "options": {
@@ -44,7 +44,7 @@
       "label": "Actividad de la empresa",
       "options": {
         "other": {
-          "label": "Servicios, un oficio, hostelería o cualquier otra cosa",
+          "label": "Un café, un oficio, servicios o cualquier otra cosa",
           "description": "La mayoría de las empresas eligen esta"
         },
         "retail": {
@@ -175,7 +175,6 @@
       "where": "Son casos con reglas especiales que la app no prepara. Si dudas con alguno, no lo marques y pregunta a tu contable.",
       "label": "Casos especiales",
       "none": "Nada de esto",
-      "or": "o",
       "noticeTitle": "La app no puede preparar tus declaraciones",
       "options": {
         "non_sterling_account": "Tiene una cuenta de banco que no está en libras",
@@ -233,15 +232,14 @@
   },
   "done": {
     "title": "Listo",
-    "saved": "Tus respuestas están guardadas. Puedes cambiarlas más tarde en el perfil del negocio.",
+    "saved": "Puedes cambiarlas más tarde en el perfil del negocio.",
     "datesTitle": "Tus próximas fechas",
-    "lead": "La próxima fecha de cada cosa que tienes que hacer. Las guardamos en tu calendario.",
-    "loading": "Calculando tus fechas…",
-    "datesError": "Tus respuestas están guardadas, pero las fechas no se cargaron. Abre el calendario para verlas.",
     "noDates": "No vence nada en los próximos 12 meses.",
     "home": "Ir a mi negocio",
     "calendar": "Ver todo el calendario",
-    "profile": "Añadir renovaciones y recordatorios"
+    "profile": "Añadir renovaciones y recordatorios",
+    "savedTitle": "Tus respuestas están guardadas",
+    "statement": "Traer un extracto del banco"
   },
   "guide": {
     "open": "¿Qué necesito?",

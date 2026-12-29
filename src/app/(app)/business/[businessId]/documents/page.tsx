@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { readOnce } from "@/db/read-once";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { DocumentError, type Document } from "@/modules/documents/document-service";
@@ -10,24 +8,20 @@ import { getPersistenceContext } from "@/modules/persistence/repository-factory"
 import { listOtherDocuments } from "@/modules/purchases/purchases-service";
 import { PurchasesError } from "@/modules/purchases/repository";
 import type { BusinessId } from "@/modules/tenancy/types";
-import { formatDate, formatDateTime } from "@/ui/format";
+import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
 
-import styles from "../_money/money.module.css";
-import compact from "../calendar/compact.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
-import rowStyles from "../invoices/_components/invoice-rows.module.css";
 import { totalText } from "../invoices/_components/invoice-text";
-import DocumentActions from "./DocumentActions";
-import DocumentMore from "./DocumentMore";
-import OtherPapersTable from "./OtherPapersTable";
-import RefileDocument from "./RefileDocument";
-import RemovePaper from "./RemovePaper";
+import InvoiceFilters from "../invoices/InvoiceFilters";
+import { DocumentRow, type DocumentRowProps } from "./DocumentRow";
+import { OtherPaperRow } from "./OtherPaperRow";
 
-async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string; papers?: string }> }) {
   const { businessId } = await params;
-  const locale: SupportedLocale = (await searchParams)?.locale === "es" ? "es" : "en";
+  const { locale: asked, papers: wanted } = (await searchParams) ?? {};
+  const locale: SupportedLocale = asked === "es" ? "es" : "en";
   const copy = messages[locale].documentList;
   const types = messages[locale].purchases.upload.types;
   const query = `locale=${locale}`;
@@ -52,79 +46,69 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
       loadError = true;
     }
   }
-  const statusLabel: Record<DocumentListItem["status"], string> = {
-    uploaded: copy.statusUploaded,
-    processing: copy.statusProcessing,
-    needs_review: copy.statusNeedsReview,
-    approved: copy.statusApproved,
-    failed: copy.statusFailed,
+  /** How it stands, when that is not simply being in the books. Thrown away or cancelled is said before anything else. */
+  const standing = (document: DocumentListItem): DocumentRowProps["badge"] => {
+    if (document.discarded) return { tone: "neutral", text: messages[locale].invoices.badgeDiscarded };
+    if (document.voided) return { tone: "neutral", text: messages[locale].invoices.stateVoided };
+    switch (document.status) {
+      case "approved": return null;
+      case "needs_review": return { tone: "warning", text: copy.statusNeedsReview };
+      case "failed": return { tone: "negative", text: copy.statusFailed };
+      case "processing": return { tone: "neutral", text: copy.statusProcessing };
+      default: return { tone: "neutral", text: copy.statusUploaded };
+    }
   };
-  /** Thrown away or cancelled is said before anything else: neither is in the books. */
-  const standing = (document: DocumentListItem) => (document.discarded ? messages[locale].invoices.badgeDiscarded : document.voided ? messages[locale].invoices.stateVoided : statusLabel[document.status]);
+  const uploadedOn = (createdAt: string) => copy.uploadedOn.replace("{date}", formatDate(createdAt, locale));
   const empty = documents.length === 0 && others.length === 0;
+  // One list at a time; asked for the one that is empty, the other is shown.
+  const showOthers = others.length > 0 && (wanted === "other" || documents.length === 0);
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title={copy.title}
-        actions={canEdit && !loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
-      />
+    <div className="lh-page">
+      <PageHeader title={copy.title} />
       {loadError ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/documents?${query}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
       ) : empty ? (
         <EmptyState title={copy.empty} body={copy.emptyBody} action={canEdit ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined} />
       ) : (
         <>
-          {documents.length > 0 && (
-            <SearchableRows className={rowStyles.list} label={copy.title} searchLabel={copy.search} rows={documents.map((document) => ({ id: document.id, text: [document.supplier, document.originalFileName, totalText(document), standing(document), formatDate(document.paperDate ?? document.createdAt, locale)].join(" "), row: (
-                <li className={rowStyles.row} key={document.id} data-testid="document-row">
-                  <div className={rowStyles.main}>
-                    {document.invoiceId
-                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.supplier ?? document.originalFileName}<span className="sr-only"> {document.supplier ? `${document.originalFileName}. ` : null}{copy.openReview}</span></Link>
-                      : <p className={styles.rowTitle}>{document.originalFileName}</p>}
-                    <p className={rowStyles.meta}>
-                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{standing(document)}</span><span className={rowStyles.dot}>{" · "}</span>
-                      {document.paperDate
-                        ? <time dateTime={document.paperDate}>{formatDate(document.paperDate, locale)}</time>
-                        : <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>}
-                      {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
-                    </p>
-                  </div>
-                  <DocumentMore
-                    label={copy.more} fileName={document.originalFileName}
-                    amount={totalText(document)} leads={document.invoiceId !== null}
-                    actions={canEdit ? <DocumentActions businessId={businessId} documentId={document.id} fileName={document.originalFileName} invoiceId={document.invoiceId} failed={document.status === "failed"} canRetry={document.canRetry} locale={locale} copy={copy} /> : null}
-                  >
-                    {document.supplier ? <p className={rowStyles.meta}>{document.originalFileName}</p> : null}
-                    {document.paperDate ? <p className={rowStyles.meta}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</p> : null}
-                    <div><ButtonLink href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink></div>
-                    {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
-                    {canEdit ? <RemovePaper businessId={businessId} documentId={document.id} fileName={document.originalFileName} approvedInvoiceId={document.status === "approved" ? document.invoiceId : null} /> : null}
-                  </DocumentMore>
-                </li>
-              ) }))} />
-          )}
-          {others.length > 0 && (
-            <section className="lh-card" id="other-papers" aria-labelledby="other-papers-title">
-              <div className={styles.stack}>
-                <div className={styles.stackTight}>
-                  <h2 className={styles.subTitle} id="other-papers-title">{copy.otherPapersTitle}</h2>
-                  <p className={styles.muted}>{copy.otherPapersHelp}</p>
-                </div>
-                <OtherPapersTable
-                  businessId={businessId}
-                  canEdit={canEdit}
-                  rows={others.map((document) => ({
-                    id: document.id,
-                    fileName: document.originalFileName,
-                    typeLabel: labelFrom(types, document.documentType ?? "other", types.other),
-                    year: document.documentYear === undefined ? "" : String(document.documentYear),
-                    uploaded: formatDateTime(document.createdAt, locale),
-                  }))}
-                  copy={{ caption: copy.otherPapersTitle, colFile: copy.colFile, colType: copy.colType, colYear: copy.colYear, colUploaded: copy.colUploaded, download: copy.download, isInvoice: messages[locale].capture.upload.isInvoice, nowInvoice: copy.nowInvoice, failed: messages[locale].capture.upload.refileFailed }}
-                />
-              </div>
+          {documents.length > 0 && others.length > 0 ? (
+            <InvoiceFilters
+              label={copy.filterLabel} value={showOthers ? "other" : "invoices"}
+              options={[
+                { value: "invoices", label: copy.papersFilter.replace("{n}", String(documents.length)), href: `/business/${businessId}/documents?${query}` },
+                { value: "other", label: copy.othersFilter.replace("{n}", String(others.length)), href: `/business/${businessId}/documents?${query}&papers=other` },
+              ]}
+            />
+          ) : null}
+          {showOthers ? (
+            <section id="other-papers" aria-label={copy.otherPapersTitle}>
+              <SearchableRows
+                key="other" label={copy.otherPapersTitle} searchLabel={copy.search}
+                rows={others.map((document) => {
+                  const detail = [labelFrom(types, document.documentType ?? "other", types.other), document.documentYear, uploadedOn(document.createdAt)].filter(Boolean).join(" · ");
+                  return { id: document.id, text: `${document.originalFileName} ${detail}`, row: <OtherPaperRow key={document.id} businessId={businessId} locale={locale} canEdit={canEdit} id={document.id} fileName={document.originalFileName} mimeType={document.originalMimeType} detail={detail} /> };
+                })}
+              />
             </section>
+          ) : (
+            <SearchableRows
+              key="invoices" label={copy.title} searchLabel={copy.search}
+              rows={documents.map((document) => {
+                const badge = standing(document);
+                const day = document.paperDate ? formatDate(document.paperDate, locale) : uploadedOn(document.createdAt);
+                return {
+                  id: document.id, text: [document.supplier, document.originalFileName, totalText(document), badge?.text, day].filter(Boolean).join(" "), row: (
+                    <DocumentRow
+                      key={document.id} businessId={businessId} locale={locale} canEdit={canEdit} id={document.id} fileName={document.originalFileName} mimeType={document.originalMimeType} supplier={document.supplier}
+                      detail={[day, document.supplier ? document.originalFileName : null].filter(Boolean).join(" · ")} uploaded={uploadedOn(document.createdAt)} badge={badge} amount={totalText(document)}
+                      invoiceId={document.invoiceId} inBooks={document.status === "approved" && !document.voided} canRemove={document.status !== "approved"} failed={document.status === "failed"} canRetry={document.canRetry}
+                      canRefile={!document.discarded && document.status !== "approved" && document.status !== "processing"}
+                    />
+                  ),
+                };
+              })}
+            />
           )}
         </>
       )}
@@ -133,6 +117,6 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
 }
 
 /** Everything it shows is read asking the database each question once. */
-export default function DocumentsPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+export default function DocumentsPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string; papers?: string }> }) {
   return readOnce(() => drawDocumentsPage(props));
 }

@@ -33,9 +33,11 @@
 .answerText strong { font-weight: 600; }
 .actions { display: flex; gap: var(--lh-space-2); justify-content: flex-end; }
 .wide { grid-column: 1 / -1; }
-.panel { grid-column: 1 / -1; display: grid; gap: var(--lh-space-4); min-width: 0; padding: var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
+.panel { position: relative; grid-column: 1 / -1; display: grid; gap: var(--lh-space-4); min-width: 0; padding: var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); scroll-margin-block: var(--lh-space-4) 6rem; }
 .panel:focus { outline: none; }
 .panel > * { min-width: 0; }
+/* The place where a proposal is announced takes no room while there is none. */
+.panel > [aria-live]:empty { position: absolute; }
 /* A line just filed, while it can still be undone in its place. */
 .filed { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0 var(--lh-space-3); align-items: center; min-height: calc(var(--lh-target) + var(--lh-space-3)); padding: var(--lh-space-1) var(--lh-space-4); border-top: 1px solid var(--lh-border); background: var(--lh-brand-soft); }
 .filed:first-child { border-top: 0; }
@@ -53,9 +55,12 @@
 .optionsLong { display: grid; grid-auto-rows: max-content; gap: 0; max-height: 18rem; overflow-y: auto; border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
 .optionsLong > .option { border: 0; border-top: 1px solid var(--lh-border); border-radius: 0; font-weight: 400; }
 .optionsLong > .option:first-child { border-top: 0; }
+.optionsTitle { margin: 0; padding: var(--lh-space-3) var(--lh-space-4) var(--lh-space-1); border-top: 1px solid var(--lh-border); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 .ask > div > :global(.lh-button-quiet) { padding-inline: 0; }
 .others { display: flex; flex-wrap: wrap; gap: 0 var(--lh-space-5); padding-top: var(--lh-space-2); border-top: 1px solid var(--lh-border); }
-.others > :global(.lh-button) { padding-inline: 0; }
+.others :global(.lh-button) { padding-inline: 0; }
+/* To take a line out is not an answer: it stands apart. */
+.deleteLine { margin-inline-start: auto; }
 .ask { display: grid; gap: var(--lh-space-2); max-width: 40rem; }
 .proposal { display: grid; gap: var(--lh-space-2); padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid var(--lh-brand); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
 .proposal p { margin: 0; }
@@ -90,4 +95,16 @@
   .row:not(.bare) > .actions > :only-child { grid-column: 1 / -1; }
   .placed > li { grid-template-columns: minmax(0, 1fr) auto; }
   .placed > li > :global(.lh-button) { grid-column: 1 / -1; justify-self: start; }
+}
+/* The usual answers beside a closed row, where there is room for them. */
+.rowAnswers { display: none; }
+@media (min-width: 1100px) {
+  .bareHead:has(> .rowAnswers) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: var(--lh-space-4); }
+  /* One width for all rows, so the amounts before it stand in one column. */
+  .rowAnswers { display: flex; gap: var(--lh-space-2); width: 24rem; }
+  .rowAnswers > .option { flex: 0 1 auto; min-width: 0; padding-inline: var(--lh-space-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list .bareHead:has(> .rowAnswers) > .open { grid-template-columns: minmax(0, 1fr) auto 1.25rem; }
+  .list:has(.rowAnswers) .open > .amount { min-width: 6.5rem; }
+  /* A row with no answers beside it, or the open one, keeps its amount in the same column. */
+  .list:has(.rowAnswers):not(:has(> .row:not(.bare))) .bareHead:not(:has(> .rowAnswers)) > .open { grid-template-columns: minmax(0, 1fr) auto 1.25rem; padding-right: calc(24rem + 2 * var(--lh-space-4)); }
 }

@@ -6,7 +6,7 @@ const FILES = [
   "settings/accounts/AccountsView.tsx", "settings/categories/CategoriesView.tsx", "settings/chart/ChartView.tsx",
   "settings/currencies/CurrenciesView.tsx", "settings/danger-zone/DangerZoneView.tsx", "settings/members/MembersView.tsx",
   "settings/members/InvitationsSection.tsx", "settings/workbook/WorkbookView.tsx", "members/JoinRequestsView.tsx", "projects/ProjectsView.tsx",
-  "settings/_lib/InlineRename.tsx", "settings/_lib/RowMore.tsx", "settings/_lib/settings.module.css",
+  "settings/_lib/InlineRename.tsx", "settings/_lib/HeadingsList.tsx", "settings/categories/OldInvoiceLabels.tsx", "settings/_lib/settings.module.css",
 ].map((file) => B + file);
 
 const FORBIDDEN: Array<[string, RegExp]> = [

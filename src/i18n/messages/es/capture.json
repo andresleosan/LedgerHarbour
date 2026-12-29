@@ -37,9 +37,8 @@
   },
   "sketch": "Dibujo de {paper} con {zone} marcada",
   "upload": {
-    "drop": "Haz una foto o suelta aquí tus papeles",
-    "dropPhone": "Haz una foto de tu papel",
-    "dropHint": "Facturas, tickets y extractos: reconocemos cuál es y lo leemos por ti",
+    "drop": "Suelta aquí tus papeles",
+    "dropHint": "Facturas, tickets y extractos: los leemos por ti",
     "dropNow": "Suelta para subirlos",
     "isInvoice": "Es una factura",
     "otherSummary": "Guardar otro papel (préstamo, licencia…)",
@@ -53,16 +52,17 @@
     "refileFailed": "No se pudo cambiar. Si su factura ya está aprobada, se queda como está.",
     "takeAnother": "Hacer otra foto",
     "fillByHand": "Rellenar a mano",
-    "readerOffNote": "El lector de tu ordenador está apagado. Puedes subirlos igual.",
-    "tips": "Una foto por papel, con los cuatro bordes a la vista",
+    "readerOffNote": "La lectura está en pausa. Súbelos igual: sigue sola.",
+    "tips": "Una foto por papel, con los cuatro bordes. ¿Varias hojas? Elige un PDF.",
     "onlyLooks": "Aquí solo puedes mirar. Para subir papeles, pide al propietario del negocio permiso para editar.",
     "readOnlyTitle": "No puedes subir papeles",
-    "readOnlyBody": "Tu acceso es solo para ver. Pide al propietario permiso para editar."
+    "readOnlyBody": "Tu acceso es solo para ver. Pide al propietario permiso para editar.",
+    "yearError": "Escribe el año con cuatro cifras"
   },
   "reader": {
     "queued": "En cola. Hay {n} delante",
     "queuedNone": "En cola. Es el siguiente",
-    "queuedOff": "En cola: el lector está apagado",
+    "queuedOff": "En espera de lectura",
     "reading": "Leyendo…",
     "idle": "Sin leer todavía",
     "ready": "Listo para revisar",
@@ -76,18 +76,18 @@
     "readingNow": "Leyendo ahora",
     "notRead": "No se pudieron leer",
     "failures": {
-      "refused": "El lector no pudo con este papel",
-      "cut_off": "La lectura se cortó a la mitad",
-      "invalid_answer": "La lectura llegó desordenada",
-      "model_unavailable": "El lector no está listo en tu ordenador",
+      "refused": "No se pudo leer",
+      "cut_off": "No se pudo leer",
+      "invalid_answer": "No se pudo leer",
+      "model_unavailable": "No se pudo leer",
       "unreadable": "No se distingue el texto",
       "internal": "No se pudo leer",
-      "reader_offline": "El lector no terminó a tiempo",
-      "attempts": "El lector lo intentó tres veces y no pudo",
+      "reader_offline": "No se pudo leer",
+      "attempts": "Lo intentamos tres veces y no se pudo leer",
       "cancelled": "Paraste la lectura",
-      "basic_reader_missing": "El lector de tu ordenador está apagado",
+      "basic_reader_missing": "La lectura está en pausa. Prueba más tarde",
       "photo_needs_converter": "No se pudo preparar la foto. Súbela en JPEG o en PDF",
-      "lost": "La lectura se perdió por el camino",
+      "lost": "No se pudo leer",
       "unavailable": "No se pudo leer"
     }
   },
@@ -131,14 +131,14 @@
     "statementDone": "Extracto: ya está en tus movimientos",
     "statementFailed": "Extracto: no se pudo leer",
     "statementFound": "Parece un extracto del banco",
-    "csvFound": "Los CSV del banco entran por «Importar extracto».",
+    "csvFound": "Archivo del banco",
     "seeStatement": "Ver el extracto",
     "importStatement": "Importarlo",
     "sending": "Subiendo {i} de {n}. No cierres esta pestaña todavía.",
     "sendingOne": "Subiendo tu papel. No cierres esta pestaña todavía.",
     "reading": "Leyendo {i} de {n}. Puedes salir: seguirá leyendo.",
     "readingOne": "Leyendo tu papel. Puedes salir: seguirá leyendo.",
-    "readerOff": "El lector de tu ordenador está apagado. Puedes salir: seguirá leyendo cuando vuelva.",
+    "readerOff": "La lectura está en pausa. Puedes salir: sigue sola.",
     "offline": "Sin conexión. Seguiremos solos cuando vuelva.",
     "limit": "Muchas subidas seguidas. Seguimos solos en un momento.",
     "toReview": "{n} por revisar",
@@ -158,7 +158,10 @@
     "chooseAnother": "Elegir otro",
     "remove": "Quitar de la lista",
     "signedOut": "Tu sesión ha terminado. Entra de nuevo y estos papeles siguen su camino.",
-    "signIn": "Entrar"
+    "signIn": "Entrar",
+    "readingShort": "Leyendo {i} de {n}",
+    "toBeRead": "{n} en espera de lectura",
+    "toBeReadOne": "1 en espera de lectura"
   },
   "review": {
     "status": {
@@ -171,7 +174,7 @@
     "documentTitle": "El papel",
     "showPaper": "Ver el papel",
     "fullForm": "Ver todo en un formulario",
-    "guided": "Volver a la revisión guiada",
+    "guided": "Volver a la vista corta",
     "saveError": "No se pudo guardar {field}. Tu respuesta sigue aquí: prueba otra vez",
     "titleInvoice": "Revisa la factura",
     "titleReceipt": "Revisa el ticket",
@@ -417,19 +420,16 @@
   },
   "paid": {
     "title": "¿Cómo se pagó?",
-    "receiptCard": "Con la tarjeta del negocio",
     "receiptCash": "En efectivo del negocio",
     "receiptOwn": "Con mi dinero",
-    "accountQuestion": "¿Desde qué cuenta?",
-    "cashQuestion": "¿De qué caja?",
     "dateLabel": "Fecha de pago",
     "amountLabel": "Importe cobrado",
     "proposed": "Pagado el {date}, {amount}",
     "proposedHint": "Lo hemos puesto a partir del papel. Cámbialo solo si no coincide",
     "changeProposal": "Cambiar la fecha o el importe",
-    "noAccounts": "Todavía no hay cuenta del negocio",
     "addAccount": "Añadir una cuenta",
-    "noCash": "Todavía no hay caja del negocio"
+    "ownHint": "O con efectivo que no está en la app",
+    "proposedToday": "Pagado hoy, {amount}"
   },
   "dates": {
     "today": "Hoy",
@@ -480,10 +480,11 @@
     },
     "approve": "Aprobar",
     "approvedTitle": "Aprobado",
-    "approvedBody": "Ya está en tus cuentas. No hay que hacer nada más con este papel",
+    "approvedBody": "Ya está en tus cuentas",
     "uploadAnother": "Subir otro",
     "seeList": "Ver tus facturas",
-    "seeDetails": "Ver sus datos"
+    "seeDetails": "Ver sus datos",
+    "approvedUnpaid": "Ya está en tus cuentas, sin pagar"
   },
   "list": {
     "halfDone": "A medias",
@@ -548,7 +549,6 @@
     "ownMoney": "Con mi dinero",
     "card": "Tarjeta del negocio",
     "cash": "Efectivo del negocio",
-    "allClear": "Todo al día",
     "allClearBody": "No quedan facturas por revisar",
     "discardedTitle": "Descartada",
     "discardedToast": "Descartada. El archivo sigue en Documentos",
@@ -595,7 +595,17 @@
     "showing": "Se muestran {shown} de {total}. Al aprobar, salen las siguientes.",
     "elsewhereOne": "Te queda 1 cosa más por revisar",
     "elsewhere": "Te quedan {n} cosas más por revisar",
-    "seeElsewhere": "Seguir revisando"
+    "seeElsewhere": "Seguir revisando",
+    "sameNumber": "Puede estar repetida: mismo número",
+    "sameTotalDate": "Puede estar repetida: mismo total y fecha",
+    "otherOne": "La otra:",
+    "numberShort": "N.º {number}",
+    "seeItsPaper": "Ver su papel",
+    "later": "Más tarde",
+    "laterLeftOne": "Queda 1 factura para más tarde",
+    "laterLeft": "Quedan {n} facturas para más tarde",
+    "approveAllSum": "Aprobar las {n} que están listas · {total}",
+    "allHint": "Entran como pendientes de pago"
   },
   "viewer": {
     "loading": "Cargando el papel…",
@@ -647,11 +657,10 @@
     "add": "Añadir",
     "categoryNeedsName": "Escribe un nombre para la categoría",
     "categoryFailed": "No se pudo añadir la categoría. Prueba otra vez",
-    "categoryNoRoom": "Tus libros no tienen más categorías libres. Cambia el nombre de una en Categorías de los libros",
+    "categoryNoRoom": "Tus libros no tienen más categorías libres. Cambia el nombre de una en Categorías",
     "paymentSkip": "Si no lo sabes, déjalo vacío: lo podrás decir después",
     "gstNotClaimed": "El papel no trae número de GST, así que su GST no se reclama",
     "discard": "Descartar",
-    "discardTitle": "¿Descartar este papel?",
-    "discardBody": "No entrará en tus cuentas. El archivo se queda en Documentos"
+    "categoryNow": "Ahora: {name}"
   }
 }

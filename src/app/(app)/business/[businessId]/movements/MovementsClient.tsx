@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
@@ -9,14 +10,18 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement as StoredMovement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
+import type { Reconciliation } from "@/modules/bank/statement-periods";
 import { formatDate, formatMoney, formatMonth } from "@/ui/format";
 import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useKeyedSave, useSendKey, useToast } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import { keepLast } from "../_money/last-used";
 import styles from "../_money/money.module.css";
-import { MovementForm } from "./MovementForm";
+import { statementDates } from "./import/import-shared";
+import { MovementForm, proposedFor } from "./MovementForm";
 import local from "./movements.module.css";
 import { SignedAmount, signedText } from "./SignedAmount";
 import { FIELD_FOR, PAGE, collectsSale, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
@@ -26,11 +31,13 @@ import { paysStaff } from "./review/pending-lines-shared";
 type Movement = StoredMovement & { settles?: { source: string; pence: number; items: Array<{ source: string; itemId: string }> } };
 
 const NO_ERRORS: Errors = {};
+type Range = { from: string; to: string };
+const isDay = (text: string | null): text is string => text !== null && /^\d{4}-\d{2}-\d{2}$/.test(text);
 type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
 
 
 export function MovementsClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale, searchParams } = useUrlLocale();
   const router = useRouter();
   const copy = messages[locale].movements;
   const ui = messages[locale].ui;
@@ -38,6 +45,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const toast = useToast();
   const confirm = useConfirm();
   const api = `/api/businesses/${businessId}`;
+  /** Without what this address carries (an account, some dates, a search): it says nothing to the other pages. */
+  const hrefTo = (path: string, params = "") => withLocale(`/business/${businessId}/${path}`, params, locale);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [forbidden, setForbidden] = useState(false);
@@ -56,7 +65,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const [open, setOpen] = useState<string | null>(null);
   /** The cash of some takings was deleted: they are still to be cancelled. */
   const [takingsLeft, setTakingsLeft] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState(() => searchParams.get("account") ?? "");
+  /** The dates of a statement that does not match, when the page is opened from it. */
+  const [range, setRange] = useState<Range | null>(() => {
+    const [from, to] = [searchParams.get("from"), searchParams.get("to")];
+    return isDay(from) && isDay(to) && from <= to ? { from, to } : null;
+  });
+  /** The bank's balance less the app's for that statement; null when it matches or is not known. */
+  const [difference, setDifference] = useState<number | null>(null);
+  const [unpaidInvoices, setUnpaidInvoices] = useState(false);
   const [visible, setVisible] = useState(PAGE);
   const [query, setQuery] = useAddressSearch();
   const [firstYear, setFirstYear] = useState(false);
@@ -107,6 +124,31 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   useEffect(() => {
     if (adding) document.querySelector<HTMLElement>('form[data-movement-form="new"] input[type="radio"]')?.focus();
   }, [adding]);
+
+  // Money that came in may be for an invoice already counted as a sale.
+  useEffect(() => {
+    if (!adding) return undefined;
+    let current = true;
+    fetch(`${api}/sales/invoices`)
+      .then((response) => { if (!response.ok) throw new Error(); return response.json() as Promise<Array<{ outstandingPence: number }>>; })
+      .then((invoices) => { if (current) setUnpaidInvoices(invoices.some((invoice) => invoice.outstandingPence > 0)); })
+      .catch(() => undefined);
+    return () => { current = false; };
+  }, [adding, api]);
+
+  // Read again with the movements: correcting one changes the difference.
+  useEffect(() => {
+    if (!range || !loaded) return undefined;
+    let current = true;
+    fetch(`${api}/bank/periods`)
+      .then((response) => { if (!response.ok) throw new Error(); return response.json() as Promise<Reconciliation[]>; })
+      .then((periods) => {
+        const found = periods.find(({ period }) => period.moneyAccountId === filter && period.periodStart === range.from && period.periodEnd === range.to);
+        if (current) setDifference(found?.differencePence || null);
+      })
+      .catch(() => { if (current) setDifference(null); });
+    return () => { current = false; };
+  }, [api, range, filter, loaded, movements]);
 
   // The edit form takes the keyboard when it opens.
   useEffect(() => {
@@ -188,7 +230,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     }
     const suggested = await load();
     if (prefix === "new") {
-      setForm((current) => ({ ...current, amount: "", narrative: "", headingId: current.kind === "transfer" ? suggested ?? "" : "" }));
+      if (target.kind === "charges" || target.kind === "drawings") keepLast(businessId, target.kind, target.headingId);
+      setForm((current) => ({ ...current, amount: "", ...proposedFor(current.kind, businessId, usableHeadings, copy), ...(current.kind === "transfer" ? { headingId: suggested ?? "" } : {}) }));
       pendingFocus.current = { to: "add" };
       setAdding(false);
       toast.show({ message: transfer ? copy.transferSaved : copy.saved });
@@ -212,8 +255,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
       return;
     }
     const pence = parsePounds(movement.amount);
-    const owner = headings.find((heading) => heading.id === movement.headingId)?.group === "equity";
-    setEdit({ rowId: movement.id, movementId: movement.id, form: { ...base, kind: pence > 0 ? "in" : owner ? "drawings" : "charges", accountId: movement.moneyAccountId, toAccountId: "", amount: formatPence(Math.abs(pence)) } });
+    setEdit({ rowId: movement.id, movementId: movement.id, form: { ...base, kind: pence > 0 ? "in" : "charges", accountId: movement.moneyAccountId, toAccountId: "", amount: formatPence(Math.abs(pence)) } });
   };
 
   const cancelEdit = () => {
@@ -231,7 +273,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const paid = movement.settles?.items.filter(({ source }) => letGoHere(source)) ?? [];
     const off = paid.length > 0 ? await send(`${api}/bank/allocations`, "POST", { movementId: movement.id, parts: paid.map((item) => ({ ...item, amountPence: 0 })) }) : null;
     const result = off && (!off.ok || movement.headingId === null) ? off : movement.settles && !off ? await send(`${api}/bank/movements/${movement.id}/kind`, "PATCH", { kind: "ordinary" }) : await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
-    if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/review`)); return; }
+    if (result.ok) { router.push(hrefTo("movements/review", `line=${encodeURIComponent(movement.id)}`)); return; }
     setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     setBusy(null);
   };
@@ -276,6 +318,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const ready = year !== null && activeAccounts.length > 0;
   const manyAccounts = accounts.length > 1;
 
+  /** Written by the owner: neither a transfer nor the cash of some takings. */
+  const isByHand = (movement: Movement) => movement.origin === "manual" && movement.transferGroupId === null && !isTakings(movement);
   const isWaiting = (movement: Movement) => !movement.settles && movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
   /** Where the money went, in one or two words. */
   const placeOf = (movement: Movement): string => {
@@ -297,15 +341,17 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const searching = query.trim() !== "";
   // What each line can be found by, written once and not again at every letter.
   const texts = useMemo(() => (searching ? new Map(movements.map((movement) => [movement.id, [nameOf(movement), placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" ")])) : null), [searching, movements, headings, locale]);
-  const newestFirst = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter) && (!texts || matchesSearch(texts.get(movement.id)!, query)));
+  const inRange = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter) && (!range || (movement.movementDate >= range.from && movement.movementDate <= range.to)));
+  const byHand = range ? inRange.filter(isByHand) : [];
+  // Looking for a difference, what was written by hand comes first: it is what a statement may count again.
+  const newestFirst = (range ? [...byHand, ...inRange.filter((movement) => !isByHand(movement))] : inRange).filter((movement) => (!texts || matchesSearch(texts.get(movement.id)!, query)));
   const shown = newestFirst.slice(0, visible);
 
-  /** Opens a row, or closes it: what can be edited opens in its form. */
-  const toggle = (movement: Movement, editable: boolean) => {
+  /** Opens a row, or closes it. */
+  const toggle = (movement: Movement) => {
     setRowErrors({});
-    if (open === movement.id) { setOpen(null); setEdit(null); setErrors(null); return; }
-    setOpen(movement.id);
-    if (editable) startEdit(movement); else { setEdit(null); setErrors(null); }
+    setEdit(null); setErrors(null);
+    setOpen(open === movement.id ? null : movement.id);
   };
 
   const renderMovement = (movement: Movement) => {
@@ -319,40 +365,48 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const editable = movement.origin === "manual" && !undoable && !readOnly && !fromTakings;
     const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received" || (movement.settles !== undefined && letGoHere(movement.settles.source))) && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     const isOpen = open === movement.id;
-    const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
-    const deleteButton: ReactNode = <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>;
+    const source = movement.origin === "manual" ? copy.byHand : copy.origins[movement.origin];
+    // On the closed row only what is out of the ordinary: most lines come from the bank.
+    const mark = movement.origin === "statement" ? null : movement.origin === "manual" ? (isByHand(movement) ? copy.byHandShort : null) : source;
+    const day = formatDate(movement.movementDate, locale);
     return (
       <li className={local.item} key={movement.id} data-open={isOpen || undefined}>
-        <button type="button" className={local.rowButton} data-row-for={movement.id} aria-expanded={isOpen} disabled={busy !== null} onClick={() => toggle(movement, editable)}>
-          <span className={local.date}>{formatDate(movement.movementDate, locale)}</span>
+        <button type="button" className={local.rowButton} data-row-for={movement.id} aria-expanded={isOpen} disabled={busy !== null} onClick={() => toggle(movement)}>
+          <span className={local.date}>{day.replace(/ \d{4}$/, "")}<span className="sr-only">{` ${movement.movementDate.slice(0, 4)}`}</span></span>
           <span className={local.what}>{nameOf(movement)}</span>
           <span className={waiting ? `${local.place} ${local.missing}` : local.place}>{placeOf(movement)}</span>
-          <span className={local.from}>{manyAccounts && !filter ? <span className={local.accountName}>{accountName(movement.moneyAccountId)}</span> : null}{source ? <span>{manyAccounts && !filter ? "\u00a0· " : ""}{source}</span> : null}</span>
+          <span className={local.from}>{manyAccounts && !filter ? <span className={local.accountName}>{accountName(movement.moneyAccountId)}</span> : null}{mark ? <span>{manyAccounts && !filter ? "\u00a0· " : ""}{mark}</span> : null}</span>
           <span className={local.amount}><SignedAmount pence={parsePounds(movement.amount)} copy={copy} /></span>
         </button>
         {isOpen && (
           <div className={local.detail}>
             {edit?.rowId === movement.id ? (
-              <MovementForm prefix="edit" target={edit.form} update={(patch) => setEdit((current) => current && { ...current, form: { ...current.form, ...patch } })}
+              <MovementForm businessId={businessId} prefix="edit" target={edit.form} update={(patch) => setEdit((current) => current && { ...current, form: { ...current.form, ...patch } })}
                 fields={errors?.prefix === "edit" ? errors.fields : NO_ERRORS} busy={busy === "edit"} year={year} accounts={activeAccounts} headings={headings.filter((heading) => usable(heading) || heading.id === edit.form.headingId)}
-                groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("edit")} onCancel={cancelEdit} extra={deleteButton} />
+                groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("edit")} onCancel={cancelEdit} />
             ) : (
               <>
-                <p className={styles.muted}>{[accountName(movement.moneyAccountId), source ?? copy.byHand].join(" · ")}</p>
+                <p className={styles.muted}>{[accountName(movement.moneyAccountId), source].join(" · ")}</p>
                 {fromTakings && !readOnly && (
                   <>
                     <p className={styles.line}>{copy.errors.MOVEMENT_FROM_TAKINGS}</p>
                     <div className="lh-row-actions">
-                      {deleteButton}
+                      <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>
                       <ButtonLink href={withLocale(`/business/${businessId}/sales`, "tab=takings", locale)}>{copy.openTakings}{context}</ButtonLink>
                     </div>
                   </>
                 )}
+                {editable && (
+                  <div className="lh-row-actions">
+                    <Button disabled={busy !== null} onClick={() => startEdit(movement)}>{copy.edit}{context}</Button>
+                    <Button variant="quiet" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>
+                  </div>
+                )}
                 {(undoable || (movement.origin === "invoice" && movement.sourceInvoiceId) || (waiting && !readOnly) || recodable) && (
                   <div className="lh-row-actions">
                     {undoable && <Button disabled={busy !== null} onClick={() => void remove(movement)}>{copy.undoTransfer}{context}</Button>}
-                    {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
-                    {waiting && !readOnly && <ButtonLink href={hrefFor(`/business/${businessId}/movements/review`)}>{copy.giveCategory}{context}</ButtonLink>}
+                    {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink href={hrefTo(`invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
+                    {waiting && !readOnly && <ButtonLink href={hrefTo("movements/review", `line=${encodeURIComponent(movement.id)}`)}>{copy.giveCategory}{context}</ButtonLink>}
                     {recodable && <Button disabled={busy !== null} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}
                   </div>
                 )}
@@ -365,36 +419,48 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     );
   };
 
-  const months: { month: string; items: Movement[] }[] = [];
+  const groups: { key: string; title: string; items: Movement[] }[] = [];
   for (const movement of shown) {
-    const month = movement.movementDate.slice(0, 7);
-    if (months.at(-1)?.month !== month) months.push({ month, items: [] });
-    months.at(-1)!.items.push(movement);
+    const key = range && isByHand(movement) ? "hand" : movement.movementDate.slice(0, 7);
+    if (groups.at(-1)?.key !== key) groups.push({ key, title: key === "hand" ? copy.byHand : formatMonth(key, locale), items: [] });
+    groups.at(-1)!.items.push(movement);
   }
   const chosen = balances.find(({ account }) => account.id === filter);
-  const choose = (id: string) => { setFilter(id); setVisible(PAGE); setOpen(null); setEdit(null); };
+  const choose = (id: string) => {
+    setFilter(id); setRange(null); setDifference(null); setVisible(PAGE); setOpen(null); setEdit(null);
+    const url = new URL(window.location.href);
+    for (const name of ["account", "from", "to"]) url.searchParams.delete(name);
+    window.history.replaceState(window.history.state, "", url);
+  };
+  const waiting = readOnly ? 0 : movements.filter(isWaiting).length;
+  const bankWords = messages[locale].bank.statements;
+  const exact = difference === null ? [] : byHand.filter((movement) => parsePounds(movement.amount) === -difference);
+  const importLink = readOnly ? undefined : <ButtonLink variant="primary" href={hrefTo("movements/import")}>{messages[locale].statementImport.link}</ButtonLink>;
+  const canStart = !readOnly && (firstYear || year !== null);
 
   const closeAdd = () => { setAdding(false); setErrors(null); };
   const actions = ready && !readOnly ? (
     <div className={local.headActions}>
-      <Button variant="primary" data-add-movement="" aria-haspopup="dialog" disabled={busy !== null} onClick={() => { setErrors(null); setAdding(true); }}>{copy.addTitle}</Button>
-      <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/movements/import`)}>{messages[locale].statementImport.link}</ButtonLink>
+      {movements.length > 0 ? importLink : null}
+      <Button variant="secondary" data-add-movement="" aria-haspopup="dialog" disabled={busy !== null} onClick={() => { setErrors(null); setAdding(true); }}>{copy.addTitle}</Button>
     </div>
   ) : undefined;
 
   return (
-    <div className={styles.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} actions={actions} />
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
         : !ready ? (
-          <EmptyState title={copy.notReadyTitle} body={!readOnly && (firstYear || year) ? ui.startBooks.accountFirst : copy.notReady} action={(
-            <div className="lh-actions">
-              {!readOnly && (firstYear || year) ? <AddAccountButton businessId={businessId} hasYear={year !== null} variant="primary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} /> : null}
-              <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>
-            </div>
-          )} />
+          canStart ? (
+            <EmptyState title={copy.startTitle} body={copy.startBody} action={(
+              <div className="lh-actions">
+                {importLink}
+                <AddAccountButton businessId={businessId} hasYear={year !== null} variant="secondary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} />
+              </div>
+            )} />
+          ) : <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefTo("settings/accounts")}>{copy.notReadyLink}</ButtonLink>} />
         ) : (
           <>
             {/* Above the page, so neither the buttons nor the list move. */}
@@ -406,18 +472,18 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                       <p className={styles.line}>{messages[locale].standardCategories.hint}</p>
                       <div className="lh-actions">
                         <UseStandardCategories businessId={businessId} locale={locale} onDone={() => void load()} />
-                        <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/workbook`)}>{messages[locale].standardCategories.workbookLink}</ButtonLink>
+                        <ButtonLink variant="secondary" href={hrefTo("settings/workbook")}>{messages[locale].standardCategories.workbookLink}</ButtonLink>
                       </div>
                     </Notice>
                   ) : usableHeadings.length === 0 ? (
                     <Notice tone="warning">
                       <p className={styles.line}>{copy.noCodes}</p>
-                      <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/workbook`)}>{copy.noCodesLink}</ButtonLink>
+                      <ButtonLink variant="secondary" href={hrefTo("settings/categories")}>{copy.noCodesLink}</ButtonLink>
                     </Notice>
                   ) : (
-                    <MovementForm prefix="new" target={form} update={(patch) => setForm((current) => ({ ...current, ...patch }))} fields={errors?.prefix === "new" ? errors.fields : NO_ERRORS}
+                    <MovementForm businessId={businessId} prefix="new" target={form} update={(patch) => setForm((current) => ({ ...current, ...patch }))} fields={errors?.prefix === "new" ? errors.fields : NO_ERRORS}
                       busy={busy === "new"} year={year} accounts={activeAccounts} headings={usableHeadings} groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("new")}
-                      uploadHref={hrefFor(`/business/${businessId}/upload`)} onCancel={closeAdd} />
+                      uploadHref={hrefTo("upload")} unpaidHref={unpaidInvoices ? hrefTo("sales", "tab=invoices") : undefined} onCancel={closeAdd} />
                   )}
                 </div>
               )}
@@ -446,21 +512,31 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
               )}
             </section>
 
+            {waiting > 0 ? <Link className={local.waiting} href={hrefTo("movements/review")}><span>{waiting === 1 ? copy.sortWaitingOne : fill(copy.sortWaiting, { n: waiting })}</span><RowChevron /></Link> : null}
+            {range ? (
+              <Notice tone="warning" action={<Button variant="secondary" onClick={() => choose("")}>{copy.showAll}</Button>}>
+                <p className={styles.line}><strong>{[accountName(filter), statementDates(range.from, range.to, locale)].filter(Boolean).join(" · ")}</strong></p>
+                {difference !== null ? <p className={styles.line}>{fill(difference < 0 ? bankWords.appMore : bankWords.appLess, { amount: formatMoney(Math.abs(difference)) })}</p> : null}
+                {exact.length === 1 ? <p className={styles.line}>{fill(copy.exactHand, { description: nameOf(exact[0]) })}</p> : difference !== null && byHand.length > 0 ? <p className={styles.line}>{copy.checkHand}</p> : null}
+              </Notice>
+            ) : null}
+
             <section aria-labelledby="list-title">
               <div className={styles.stack}>
                 {movements.length >= SEARCH_FROM ? <SearchBox label={copy.search} value={query} onChange={(next) => { setQuery(next); setVisible(PAGE); setOpen(null); setEdit(null); }} /> : null}
                 <p className="sr-only" role="status">{searching ? fill(newestFirst.length === 1 ? ui.search.foundOne : ui.search.found, { n: newestFirst.length }) : ""}</p>
                 <h2 className={`sr-only ${local.focusTarget}`} id="list-title" tabIndex={-1} ref={listHeading}>{copy.listTitle}</h2>
                 {takingsLeft ? <Notice tone="warning" action={<ButtonLink href={withLocale(`/business/${businessId}/sales`, "tab=takings", locale)}>{copy.openTakings}</ButtonLink>}>{copy.takingsLeft}</Notice> : null}
-                {months.length > 0 ? months.map(({ month, items }) => (
-                  <div className={styles.stackTight} key={month}>
-                    <h3 className={local.month}>{formatMonth(month, locale)}</h3>
+                {groups.length > 0 ? groups.map(({ key, title, items }) => (
+                  <div className={styles.stackTight} key={key}>
+                    <h3 className={local.month}>{title}</h3>
                     <ul className={local.list}>{items.map(renderMovement)}</ul>
                   </div>
                 ))
                   : searching ? <EmptyState title={fill(ui.search.none, { q: query.trim() })} body={ui.search.hint} action={<Button variant="secondary" onClick={() => setQuery("")}>{ui.search.clear}</Button>} />
+                  : range ? <EmptyState title={statementDates(range.from, range.to, locale)} body={copy.rangeEmpty} action={<Button variant="secondary" onClick={() => choose("")}>{copy.showAll}</Button>} />
                   : filter && movements.length > 0 ? <EmptyState title={copy.emptyFilteredTitle} body={copy.emptyFilteredBody} action={<Button variant="secondary" onClick={() => choose("")}>{copy.showAllAccounts}</Button>} />
-                  : <EmptyState title={copy.emptyTitle} body={copy.empty} />}
+                  : <EmptyState title={copy.emptyTitle} body={copy.empty} action={importLink} />}
                 {newestFirst.length > shown.length && (
                   <div className={local.moreRow}>
                     <Button variant="secondary" onClick={() => setVisible((current) => current + PAGE)}>{copy.showMore}</Button>

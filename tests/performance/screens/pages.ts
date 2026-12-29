@@ -8,6 +8,9 @@ export const SERVER_PAGES: Array<{ name: string; load: () => Promise<unknown>; p
   { name: "Compras (todas)", load: () => import("../../../src/app/(app)/business/[businessId]/invoices/page"), search: { status: "all" } },
   { name: "Proveedores", load: () => import("../../../src/app/(app)/business/[businessId]/contacts/page") },
   { name: "Documentos", load: () => import("../../../src/app/(app)/business/[businessId]/documents/page") },
+  { name: "Por revisar (página)", load: () => import("../../../src/app/(app)/business/[businessId]/inbox/page") },
+  { name: "Declaraciones (página)", load: () => import("../../../src/app/(app)/business/[businessId]/filings/page") },
+  { name: "Fechas (página)", load: () => import("../../../src/app/(app)/business/[businessId]/calendar/page") },
   { name: "Movimientos (página)", load: () => import("../../../src/app/(app)/business/[businessId]/movements/page") },
   { name: "Líneas del banco (página)", load: () => import("../../../src/app/(app)/business/[businessId]/movements/review/page") },
 ];

@@ -21,7 +21,7 @@ test("the danger zone makes no lifecycle request, offers no way to pause, and sh
     await expect(page.getByText("Only the LedgerHarbour team can do it")).toBeVisible({ timeout: 90_000 });
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Deactivate|Reactivate/ })).toHaveCount(0);
-    await expect(page.locator("#main").getByText("Active", { exact: true })).toBeVisible();
+    await expect(page.locator("#main").getByText("Paused", { exact: true })).toHaveCount(0);
   }
   expect(lifecycle).toEqual([]);
 

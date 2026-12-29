@@ -37,9 +37,8 @@
   },
   "sketch": "Drawing of {paper} with {zone} marked",
   "upload": {
-    "drop": "Take a photo or drop your papers here",
-    "dropPhone": "Take a photo of your paper",
-    "dropHint": "Invoices, receipts and statements: we tell which it is and read it for you",
+    "drop": "Drop your papers here",
+    "dropHint": "Invoices, receipts and statements: we read them for you",
     "dropNow": "Drop to upload",
     "isInvoice": "It is an invoice",
     "otherSummary": "Keep another paper (loan, licence…)",
@@ -53,16 +52,17 @@
     "refileFailed": "That could not be changed. If its invoice is already approved, it stays as it is.",
     "takeAnother": "Take another photo",
     "fillByHand": "Fill in by hand",
-    "readerOffNote": "The reader on your computer is off. You can upload them anyway.",
-    "tips": "One photo per paper, with all four edges in view",
+    "readerOffNote": "Reading is paused. Upload them anyway: it carries on by itself.",
+    "tips": "One photo per paper, all four edges in view. Several pages? Choose a PDF.",
     "onlyLooks": "Your access here is only for looking. To upload papers, ask the business owner for edit access.",
     "readOnlyTitle": "You cannot upload papers",
-    "readOnlyBody": "You have access to look only. Ask the owner for edit access."
+    "readOnlyBody": "You have access to look only. Ask the owner for edit access.",
+    "yearError": "Write the year with four digits"
   },
   "reader": {
     "queued": "Queued. {n} ahead",
     "queuedNone": "Queued. It is next",
-    "queuedOff": "Queued: the reader is off",
+    "queuedOff": "Waiting to be read",
     "reading": "Reading…",
     "idle": "Not read yet",
     "ready": "Ready for review",
@@ -76,19 +76,19 @@
     "readingNow": "Being read now",
     "notRead": "Could not be read",
     "failures": {
-      "refused": "The reader could not handle this paper",
-      "cut_off": "The reading stopped halfway",
-      "invalid_answer": "The reading came back garbled",
-      "model_unavailable": "The reader is not ready on your computer",
+      "refused": "We could not read it",
+      "cut_off": "We could not read it",
+      "invalid_answer": "We could not read it",
+      "model_unavailable": "We could not read it",
       "unreadable": "We could not make out the text",
-      "internal": "It could not be read",
-      "reader_offline": "The reader did not finish in time",
-      "attempts": "The reader tried three times and could not",
+      "internal": "We could not read it",
+      "reader_offline": "We could not read it",
+      "attempts": "We tried three times and could not read it",
       "cancelled": "You stopped the reading",
-      "basic_reader_missing": "The reader on your computer is off",
+      "basic_reader_missing": "Reading is paused. Try again later",
       "photo_needs_converter": "The photo could not be prepared. Upload it as a JPEG or a PDF",
-      "lost": "The reading was lost on the way",
-      "unavailable": "It could not be read"
+      "lost": "We could not read it",
+      "unavailable": "We could not read it"
     }
   },
   "removePaper": {
@@ -131,14 +131,14 @@
     "statementDone": "Statement: already in your movements",
     "statementFailed": "Statement: it could not be read",
     "statementFound": "This looks like a bank statement",
-    "csvFound": "CSV files from your bank go in through “Import statement”.",
+    "csvFound": "Bank file",
     "seeStatement": "See the statement",
     "importStatement": "Import it",
     "sending": "Uploading {i} of {n}. Do not close this tab yet.",
     "sendingOne": "Uploading your paper. Do not close this tab yet.",
     "reading": "Reading {i} of {n}. You can leave: reading carries on.",
     "readingOne": "Reading your paper. You can leave: reading carries on.",
-    "readerOff": "The reader on your computer is off. You can leave: reading carries on when it is back.",
+    "readerOff": "Reading is paused. You can leave: it carries on by itself.",
     "offline": "You are offline. We will carry on by ourselves when you are back.",
     "limit": "Many uploads in a row. We will carry on by ourselves in a moment.",
     "toReview": "{n} to review",
@@ -158,7 +158,10 @@
     "chooseAnother": "Choose another",
     "remove": "Take off the list",
     "signedOut": "Your session has ended. Sign in again and these papers carry on.",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "readingShort": "Reading {i} of {n}",
+    "toBeRead": "{n} waiting to be read",
+    "toBeReadOne": "1 waiting to be read"
   },
   "review": {
     "status": {
@@ -171,7 +174,7 @@
     "documentTitle": "The paper",
     "showPaper": "See the paper",
     "fullForm": "See everything in one form",
-    "guided": "Back to the guided check",
+    "guided": "Back to the short view",
     "saveError": "{field} could not be saved. Your answer is still here: try again",
     "titleInvoice": "Check the invoice",
     "titleReceipt": "Check the receipt",
@@ -417,19 +420,16 @@
   },
   "paid": {
     "title": "How was it paid?",
-    "receiptCard": "With the business card",
     "receiptCash": "With the business's cash",
     "receiptOwn": "With my own money",
-    "accountQuestion": "Which account?",
-    "cashQuestion": "Which cash box?",
     "dateLabel": "Paid on",
     "amountLabel": "Amount taken",
     "proposed": "Paid on {date}, {amount}",
     "proposedHint": "We filled these in from the paper. Change them only if they differ",
     "changeProposal": "Change date or amount",
-    "noAccounts": "No business account yet",
     "addAccount": "Add an account",
-    "noCash": "No cash box yet"
+    "ownHint": "Or with cash that is not in the app",
+    "proposedToday": "Paid today, {amount}"
   },
   "dates": {
     "today": "Today",
@@ -480,10 +480,11 @@
     },
     "approve": "Approve",
     "approvedTitle": "Approved",
-    "approvedBody": "It is in your books. Nothing more to do with this one",
+    "approvedBody": "It is in your books",
     "uploadAnother": "Upload another",
     "seeList": "See your invoices",
-    "seeDetails": "See its details"
+    "seeDetails": "See its details",
+    "approvedUnpaid": "It is in your books as not paid yet"
   },
   "list": {
     "halfDone": "Half done",
@@ -548,7 +549,6 @@
     "ownMoney": "My own money",
     "card": "Business card",
     "cash": "Business cash",
-    "allClear": "All up to date",
     "allClearBody": "No invoices are left to review",
     "discardedTitle": "Discarded",
     "discardedToast": "Discarded. The file stays in Documents",
@@ -556,7 +556,7 @@
     "why": "Why",
     "moreNotes": "Why, and {n} more",
     "seeOther": "See the other one",
-    "isAnother": "Not the same: approve",
+    "isAnother": "Different: approve",
     "yesInvoice": "It is an invoice",
     "blurred": "The photo is hard to read",
     "blurredHint": "Another photo usually saves you typing. If you cannot, fill it in here.",
@@ -595,7 +595,17 @@
     "showing": "Showing {shown} of {total}. The next ones appear as you approve.",
     "elsewhereOne": "1 more thing is waiting for you",
     "elsewhere": "{n} more things are waiting for you",
-    "seeElsewhere": "Keep reviewing"
+    "seeElsewhere": "Keep reviewing",
+    "sameNumber": "You may have it already: same number",
+    "sameTotalDate": "You may have it already: same total and date",
+    "otherOne": "The other one:",
+    "numberShort": "No. {number}",
+    "seeItsPaper": "See its paper",
+    "later": "Later",
+    "laterLeftOne": "1 invoice left for later",
+    "laterLeft": "{n} invoices left for later",
+    "approveAllSum": "Approve the {n} ready · {total}",
+    "allHint": "They go in as not paid yet"
   },
   "viewer": {
     "loading": "Loading the paper…",
@@ -647,11 +657,10 @@
     "add": "Add",
     "categoryNeedsName": "Write a name for the category",
     "categoryFailed": "The category could not be added. Try again",
-    "categoryNoRoom": "Your books have no spare category left. Rename one in Book categories",
+    "categoryNoRoom": "Your books have no spare category left. Rename one in Categories",
     "paymentSkip": "If you are not sure, leave it empty: you can say it later",
     "gstNotClaimed": "The paper has no GST number, so its GST is not claimed",
     "discard": "Discard",
-    "discardTitle": "Discard this paper?",
-    "discardBody": "It will not go into your books. The file stays in Documents"
+    "categoryNow": "Now: {name}"
   }
 }

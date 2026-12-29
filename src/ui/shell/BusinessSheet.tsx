@@ -9,7 +9,7 @@ import type { ShellState } from "./shell-context";
 export default function BusinessSheet({ state, open, onClose }: { state: ShellState; open: boolean; onClose(): void }) {
   const copy = messages[state.locale].ui.shell;
   return (
-    <Sheet open={open} onClose={onClose} title={state.activeBusiness ? copy.switchBusiness : copy.chooseBusiness}>
+    <Sheet open={open} onClose={onClose} title={copy.switchBusiness}>
       <div onClick={(event) => { if ((event.target as HTMLElement).closest("a")) onClose(); }}>
         <BusinessSwitcher businesses={state.businesses} locale={state.locale} activeBusinessId={state.activeBusiness?.id} label={copy.businesses} />
       </div>

@@ -1,13 +1,16 @@
+import { redirect } from "next/navigation";
+
 import { messages } from "@/i18n/config";
-import { resolveLocale } from "@/i18n/locale";
+import { resolveLocale, withLocale } from "@/i18n/locale";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { listUserBusinesses } from "@/modules/tenancy/portfolio-service";
 import { listOwnBusinessRequests } from "@/modules/tenancy/own-business-requests";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import OwnRequestList from "@/ui/entry/OwnRequestList";
+import WaitingRefresh from "@/ui/entry/WaitingRefresh";
+import entry from "@/ui/entry/entry.module.css";
 import { humanLabel } from "@/ui/labels/human-label";
-import { Badge, ButtonLink, EmptyState, PageHeader } from "@/ui/primitives";
-import styles from "./portfolio.module.css";
+import { Badge, ButtonLink, EmptyState, PageHeader, Row, Rows } from "@/ui/primitives";
 
 export default async function PortfolioPage({ searchParams }: { searchParams?: Promise<{ locale?: string }> }) {
   const identity = await getCurrentIdentity();
@@ -23,47 +26,50 @@ export default async function PortfolioPage({ searchParams }: { searchParams?: P
   const requests = await listOwnBusinessRequests(identity, persistence.tenancyRepository);
   const copy = messages[locale].onboarding.portfolio;
   const onboarding = messages[locale].onboarding;
-  // One primary button per view: it goes to the only business when there is exactly one to open.
-  const openVariant = businesses.filter((business) => business.isActive).length === 1 ? "primary" : "secondary";
+  // Nothing to choose yet: there is one page to wait on.
+  if (businesses.length === 0 && requests.length > 0) redirect(withLocale("/onboarding", "", locale));
+  const severalToOpen = businesses.filter((business) => business.isActive).length > 1;
+  const waiting = requests.some((request) => request.status === "pending");
 
   return (
-    <div className={styles.page}>
-      <PageHeader title={copy.title} description={copy.description} />
-      {businesses.length === 0 && requests.length === 0 ? (
+    <div className="lh-page">
+      <PageHeader title={copy.title} description={severalToOpen ? copy.description : undefined} />
+      {businesses.length === 0 ? (
         <EmptyState
           title={copy.emptyTitle}
           body={copy.emptyBody}
           action={<ButtonLink href={`/onboarding${localeQuery}`} variant="primary">{copy.emptyAction}</ButtonLink>}
         />
-      ) : null}
-      {businesses.length > 0 ? (
-        <ul className={styles.grid}>
+      ) : (
+        <Rows label={copy.title}>
           {businesses.map((business) => (
-            <li key={business.id}><article className={`lh-card ${styles.card}`} aria-label={business.name}>
-              <div className={styles.head}>
-                <h2 className={styles.name}>{business.name}</h2>
-                <Badge tone={business.isActive ? "positive" : "neutral"}>{business.isActive ? copy.active : copy.inactive}</Badge>
-              </div>
-              <p className={styles.role}>{copy.roleLine.replace("{role}", humanLabel("role", business.role, locale))}</p>
-              {business.isActive ? (
-                <ButtonLink href={`/business/${business.id}${localeQuery}`} variant={openVariant} fullWidth>
-                  {copy.open}<span className="sr-only">: {business.name}</span>
-                </ButtonLink>
-              ) : (
-                <p className={styles.note}>{copy.inactiveNote}</p>
-              )}
-            </article></li>
+            <Row
+              key={business.id}
+              title={business.name}
+              href={business.isActive ? `/business/${business.id}${localeQuery}` : undefined}
+              detail={!business.isActive ? copy.inactiveNote : business.role === "owner_admin" ? undefined : humanLabel("role", business.role, locale)}
+              badge={business.isActive ? undefined : <Badge tone="neutral">{copy.inactive}</Badge>}
+            />
           ))}
-        </ul>
-      ) : null}
+        </Rows>
+      )}
       {requests.length > 0 ? (
-        <section className={styles.requests} aria-labelledby="portfolio-waiting">
-          <h2 className={styles.sectionTitle} id="portfolio-waiting">{copy.waitingTitle}</h2>
+        <section className={entry.requests} aria-labelledby="portfolio-requests">
+          <h2 className={entry.requestsTitle} id="portfolio-requests">{onboarding.requestsTitle}</h2>
+          {waiting ? <><WaitingRefresh /><p className={entry.note}>{onboarding.requestPending}</p></> : null}
           <OwnRequestList
             requests={requests}
-            copy={{ waiting: onboarding.requestWaiting, notApproved: onboarding.requestNotApproved, pendingNote: onboarding.requestPending, rejectedNote: onboarding.ownRequestRejected }}
+            labelledBy="portfolio-requests"
+            copy={{ waiting: onboarding.requestWaiting, notApproved: onboarding.requestNotApproved, rejectedNote: onboarding.ownRequestRejected }}
           />
         </section>
+      ) : null}
+      {businesses.length > 0 ? (
+        // Not to /onboarding: it sends whoever has a business back here.
+        <div className="lh-actions">
+          <ButtonLink href={`/onboarding/create-business${localeQuery}`} variant="secondary">{copy.addAnother}</ButtonLink>
+          <ButtonLink href={`/onboarding/join-business${localeQuery}`} variant="quiet">{copy.joinAnother}</ButtonLink>
+        </div>
       ) : null}
     </div>
   );

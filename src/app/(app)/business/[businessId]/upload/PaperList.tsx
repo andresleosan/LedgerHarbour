@@ -11,7 +11,7 @@ import { statementHref } from "./NotAnInvoice";
 import { SessionEnded } from "./SessionEnded";
 import { PaperRow, type PaperRowProps } from "./PaperRow";
 import type { PaperQueue, QueueState } from "./paper-queue";
-import { byNeed, groupOf, summaryOf } from "./paper-text";
+import { byNeed, groupOf, readyToApprove, summaryOf } from "./paper-text";
 import styles from "./papers.module.css";
 
 /** More finished papers than this are folded away. */
@@ -54,8 +54,10 @@ export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAn
   const shown = [...papers].sort((left, right) => place(left.key) - place(right.key));
   const done = finished ? shown.filter((paper) => groupOf(paper) === "done") : [];
   const folded = done.length > DONE_SHOWN ? done : [];
+  // The only one to review can be approved on its own line: there is nothing to go to see.
+  const only = summary.review.length === 1 && readyToApprove(summary.review[0]) ? summary.review[0].key : null;
   const row = (paper: (typeof papers)[number]) => (
-    <PaperRow key={paper.key} businessId={businessId} paper={paper} queue={queue} onTakeAnother={onTakeAnother} onChooseAnother={onChooseAnother} onGone={() => text.current?.focus()} />
+    <PaperRow key={paper.key} lead={finished && paper.key === only} businessId={businessId} paper={paper} queue={queue} onTakeAnother={onTakeAnother} onChooseAnother={onChooseAnother} onGone={() => text.current?.focus()} />
   );
 
   const invoices = summary.review.filter((paper) => paper.step === "reading");
@@ -73,7 +75,7 @@ export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAn
           <span role="status" aria-live={loud ? "polite" : "off"}>{summary.text}</span>
           {hold?.reason === "limit" ? <Countdown until={hold.until} /> : null}
         </p>
-        {reviewHref ? <ButtonLink variant={finished ? "primary" : "secondary"} href={reviewHref}>{words.review}</ButtonLink> : null}
+        {reviewHref && !only ? <ButtonLink variant={finished ? "primary" : "secondary"} href={reviewHref}>{words.review}</ButtonLink> : null}
         {summary.progress && summary.progress.total > 1 ? <progress className={styles.progress} max={summary.progress.total} value={summary.progress.done} aria-hidden="true" /> : null}
       </div>
       <div ref={list}>

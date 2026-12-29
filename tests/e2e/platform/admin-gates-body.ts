@@ -74,12 +74,13 @@ export function registerAdminGates(viewport: GateViewport) {
     for (const [route, heading, tables] of [
       ["/admin/businesses", "Businesses", ["Businesses"]],
       ["/admin/projects", "Projects", ["Projects"]],
-      ["/admin/administrators", "Administrators", ["Platform administrators", "Administrators"]],
+      ["/admin/administrators", "Administrators", ["Administrators"]],
     ] as const) {
       await page.goto(`${route}?locale=en`);
       await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible(firstCompile);
       for (const name of tables) await expect(page.getByRole("table", { name, exact: true })).toBeVisible();
     }
+    await expect(page.getByRole("list", { name: "Platform administrators", exact: true }).getByRole("listitem").filter({ hasText: "platform-admin@example.com" })).toContainText("You");
 
     // The language is kept when moving between the tabs.
     await page.goto("/admin?locale=es");
@@ -97,7 +98,7 @@ export function registerAdminGates(viewport: GateViewport) {
     await approve.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    const date = dialog.getByLabel("Service expiration date");
+    const date = dialog.getByLabel("Service ends");
     await expect(date).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
     await runUiGates(page, width, { locale: "en", scope: "dialog[open]" });
@@ -112,6 +113,7 @@ export function registerAdminGates(viewport: GateViewport) {
       await route.continue();
     });
     diagnostics.allowConsoleError(/409/);
+    await dialog.getByLabel("Reason").fill("");
     await dialog.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(dialog.getByText("Write a reason.")).toBeVisible();
     expect(requests).toBe(0);
@@ -119,7 +121,7 @@ export function registerAdminGates(viewport: GateViewport) {
     await dialog.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(dialog.getByRole("alert").filter({ hasText: "Another administrator already decided this." })).toBeVisible();
     await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-    await expectToast(page, "Action saved.");
+    await expectToast(page, `${own.pendingBusiness.name} is approved.`);
     await expect(dialog).toBeHidden();
     await expect(row).toContainText("Active");
 

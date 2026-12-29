@@ -4,7 +4,9 @@ import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
 import { apiCall, approve, createBusiness, NAV_TIMEOUT } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
+import { browserApiRequest } from "../helpers/browser-api";
 import { runUiGates } from "../helpers/ui-gates";
+import { expectedLines, type CloseCheck } from "../helpers/year-end-checks";
 import { ceiling, upTo } from "../helpers/ceilings";
 
 interface Ids { A: string; empty: string }
@@ -90,13 +92,20 @@ async function insideViewport(page: Page, width: number, locator: ReturnType<Pag
   expect(box!.x + box!.width, `${what} ends inside the ${width}px viewport`).toBeLessThanOrEqual(width + 0.5);
 }
 
-async function pageChecks(page: Page, name: PageName, width: number, es: boolean, populated: boolean) {
+async function pageChecks(page: Page, name: PageName, width: number, es: boolean, populated: boolean, businessId: string) {
   const text = await page.locator("#main").innerText();
   if (name === "year-end") {
-    const checks = await page.locator("li[data-checks]").allInnerTexts();
-    for (const line of checks) expect(line, "a check shows words, not its key").not.toMatch(/\b[a-z]+(_[a-z]+)+\b/);
-    const keys = (await page.locator("li[data-checks]").evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.checks!.split(" ")))).flat();
-    if (populated) expect(new Set(keys).size, "the thirteen checks are listed").toBe(13);
+    const rows = page.locator('li[id^="check-"]');
+    for (const line of await rows.allInnerTexts()) expect(line, "a check shows words, not its key").not.toMatch(/\b[a-z]+(_[a-z]+)+\b/);
+    if (populated) {
+      const read = async <T>(path: string) => JSON.parse((await browserApiRequest(page, `/api/businesses/${businessId}/${path}`)).body) as T;
+      const [year] = await read<Array<{ id: string }>>("financial-years");
+      const { checks } = await read<{ checks: CloseCheck[] }>(`year-end/${year.id}`);
+      expect(new Set(checks.map((check) => check.key)).size, "there are thirteen checks").toBe(13);
+      // Those settled together are one line, under the first of them.
+      const listed = await rows.evaluateAll((items) => items.map((item) => item.id.replace("check-", "")));
+      expect([...listed].sort(), "every check is on the page").toEqual(expectedLines(checks).all);
+    }
   }
   if (name === "ledger") {
     expect(text, "no bank:<id> on the ledger").not.toContain("bank:");
@@ -106,11 +115,11 @@ async function pageChecks(page: Page, name: PageName, width: number, es: boolean
     }
   }
   if (name === "filings") {
-    const periods = await page.locator("[data-period]").allInnerTexts();
+    const periods = await page.locator('[data-testid^="filing-row-"], [data-testid^="filing-group-"], [data-testid="tax-date-before"]').allInnerTexts();
     if (populated) expect(periods.length, "the filings are listed").toBeGreaterThan(0);
     for (const period of periods) expect(period, "a filing period is written out").not.toMatch(/\d{4}-(Q\d|\d{2})\b/);
     if (width < 900) {
-      const action = page.locator('[data-testid^="filing-row-"]:visible').first().getByRole("button").first();
+      const action = page.locator('[data-testid^="filing-row-"]:visible, [data-testid="tax-date-before"]:visible').first().getByRole("button").first();
       if (await action.count()) await insideViewport(page, width, action, "the first filing action");
     }
   }
@@ -155,7 +164,7 @@ export function registerYearReportsGate(viewport: GateViewport) {
         await page.goto(`/business/${ids[who]}/${name}?locale=${locale}`, { timeout: 90_000 });
         await settled(page);
         await runUiGates(page, width, { locale, wholePage: true });
-        await pageChecks(page, name, width, locale === "es", who === "A");
+        await pageChecks(page, name, width, locale === "es", who === "A", ids[who]);
         await context.close();
       });
     }

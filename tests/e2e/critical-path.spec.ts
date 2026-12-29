@@ -60,8 +60,8 @@ test("verifies the local MVP critical path and cross-tenant access block", async
   // On a phone the review opens guided (LH-082); "view=form" is the full form this check fills in.
   await owner.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&view=form`);
   await expect(owner).toHaveURL(`/business/${businessId}/invoices/${invoiceId}?locale=es&view=form`);
-  await expect(owner.getByRole("heading", { name: /Campos extraídos/ })).toBeVisible();
-  await expect(owner.getByText(/confianza baja/i).first()).toBeVisible();
+  await expect(owner.getByRole("heading", { name: "Lo que hemos leído" })).toBeVisible();
+  await expect(owner.getByText(/No estamos seguros de haberlo leído bien/).first()).toBeVisible();
   await owner.getByLabel(/proveedor/i).fill("Corrected Supplier");
   await owner.getByLabel(/número de factura/i).fill("TASK-11-001");
   await owner.getByLabel(/notas/i).fill("Reviewed in Task 11");

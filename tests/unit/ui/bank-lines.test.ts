@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { linesToCheck, problemTone, rootProblems, shortNumber, statementDates } from "@/app/(app)/business/[businessId]/movements/import/import-shared";
-import { matchingHeadings, payAtRisk, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
+import { matchingHeadings, payAtRisk, rowAnswers, saleAtRisk, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
 import { messages } from "@/i18n/config";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
@@ -56,6 +56,22 @@ describe("the bank lines' screens", () => {
     expect(payAtRisk([tax, { ...contributions, itemId: "2026-02", label: "2026-02" }], [line(54_500)], messages.es.review)).toEqual([]);
     // Another amount, money in, an invoice, or a payment from before the month began.
     for (const other of [line(34_499), line(34_500, "2026-04-10", "in"), line(5_000), line(34_500, "2026-02-27")]) expect(payAtRisk(owed, [other], messages.es.review)).toEqual([]);
+  });
+
+  it("money in for exactly what a customer owes offers no category on the closed row, where the sale would count twice", () => {
+    const owed = [{ source: "sales_invoice", itemId: "s1", label: "Hotel Ejemplo", date: "2026-04-01", leftPence: 12_000 }];
+    const line = (amountPence: number, direction: "in" | "out" = "in") => ({ amountPence, direction, answers: ["Ventas", "Otros", "Tres", "Cuatro"].map((label) => ({ kind: "heading", headingId: label, label })) });
+    const row = (...lines: ReturnType<typeof line>[]) => ({ lines }) as unknown as LineGroup;
+    expect(saleAtRisk(owed, row(line(500), line(12_000)).lines)).toEqual(owed[0]);
+    expect(rowAnswers(row(line(12_000)), owed)).toEqual([]);
+    for (const other of [line(11_999), line(12_000, "out")]) {
+      expect(saleAtRisk(owed, row(other).lines)).toBeUndefined();
+      expect(rowAnswers(row(other), owed).map(({ label }) => label)).toEqual(["Ventas", "Otros", "Tres"]);
+    }
+    // An answer that is no category has to be looked at first.
+    const mixed = line(500);
+    mixed.answers.push({ kind: "transfer" } as never);
+    expect(rowAnswers(row(mixed), owed)).toEqual([]);
   });
 
   it("keeps a filed line at the place it had, also when the one after it is filed next", () => {

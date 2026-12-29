@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
-import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, focusFirstInvalid, Notice, PageHeader, Row, RowMore, Rows, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { humanLabel } from "@/ui/labels/human-label";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
@@ -45,6 +45,9 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
   const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; symbol?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -69,16 +72,22 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
 
   const retry = () => { setLoadError(null); setCurrencies(null); void load(); };
 
+  const close = () => { setAdding(false); setForm(EMPTY_FORM); setFieldErrors({}); setFormError(null); requestAnimationFrame(() => document.getElementById("currency-add")?.focus()); };
+
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const submitted = new FormData(event.currentTarget);
     const submittedForm = { name: String(submitted.get("currencyName") ?? "").trim(), symbol: String(submitted.get("currencySymbol") ?? "").trim(), decimalCount: String(submitted.get("currencyDecimals") ?? "2"), isoCode: String(submitted.get("currencyIso") ?? "").trim() };
-    setCreating(true); setFormError(null);
+    setFormError(null);
+    const missing = { ...(submittedForm.name ? {} : { name: copy.nameRequired }), ...(submittedForm.symbol ? {} : { symbol: copy.symbolRequired }) };
+    setFieldErrors(missing);
+    if (Object.keys(missing).length > 0) { requestAnimationFrame(() => { if (formRef.current) focusFirstInvalid(formRef.current); }); return; }
+    setCreating(true);
     try {
       const response = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: submittedForm.name, symbol: submittedForm.symbol, decimalCount: Number(submittedForm.decimalCount), isoCode: submittedForm.isoCode || null }) });
       const payload = await response.json() as Currency & ErrorPayload;
       if (!response.ok) throw new ApiError(payload.error?.code);
-      setForm(EMPTY_FORM);
+      close();
       await load();
       toast.show({ message: fill(copy.added, { name: submittedForm.name }) });
     } catch (cause) {
@@ -94,7 +103,7 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
   const stop = async (currency: Currency) => {
     const ok = await confirm({
       title: fill(copy.confirmStopTitle, { name: currency.name }),
-      body: copy.confirmDeactivate,
+      body: currency.isStandard ? copy.confirmDeactivateStandard : copy.confirmDeactivate,
       confirmLabel: copy.deactivate,
       cancelLabel: messages[locale].ui.common.cancel,
       tone: "danger",
@@ -117,11 +126,11 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
     }
   };
 
-  const update = (patch: Partial<typeof EMPTY_FORM>) => setForm((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<typeof EMPTY_FORM>) => { setForm((current) => ({ ...current, ...patch })); setFieldErrors({}); };
   const role = access ? humanLabel("role", access.role, locale) : humanLabel("role", "", locale);
 
   return (
-    <div className={s.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} description={copy.description} />
       {readOnly ? <Notice tone="info">{access && !access.canEdit ? fill(copy.readOnly, { role }) : denied}</Notice> : null}
       {loadError !== null ? (
@@ -130,15 +139,38 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
         <LoadingState label={copy.title} />
       ) : (
         <>
-          {readOnly ? null : (
+          <section className="lh-card" aria-labelledby={listTitleId}>
+            <div className={s.section}>
+              <h2 id={listTitleId}>{copy.listTitle}</h2>
+              {currencies.length === 0 ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : (
+                <Rows labelledBy={listTitleId}>
+                  {currencies.map((currency) => (
+                    <Row
+                      key={currency.id}
+                      title={`${currency.name} (${currency.symbol})`}
+                      detail={[currency.isoCode ?? copy.noIso, currency.isStandard ? null : fill(copy.decimals, { count: currency.decimalCount })].filter(Boolean).join(" · ")}
+                      badge={currency.isActive ? undefined : <Badge tone="neutral">{copy.inactive}</Badge>}
+                      // The books are in pounds, and a currency cannot be switched back on: pounds are never offered.
+                      action={currency.isActive && !readOnly && currency.isoCode !== "GBP" ? (
+                        <RowMore name={currency.name} disabled={stoppingId === currency.id} actions={[{ label: copy.deactivate, onSelect: () => void stop(currency) }]} />
+                      ) : undefined}
+                      below={rowError?.id === currency.id ? <Notice tone="error">{rowError.message}</Notice> : undefined}
+                    />
+                  ))}
+                </Rows>
+              )}
+              {readOnly || adding ? null : <div><Button id="currency-add" onClick={() => setAdding(true)}>{copy.create}</Button></div>}
+            </div>
+          </section>
+          {readOnly || !adding ? null : (
             <section className="lh-card" aria-labelledby={`${ids}-add`}>
-              <form className={s.section} noValidate onSubmit={(event) => void create(event)}>
+              <form className={`${s.section} lh-measure`} ref={formRef} noValidate onKeyDown={(event) => { if (event.key === "Escape" && !creating) { event.preventDefault(); close(); } }} onSubmit={(event) => void create(event)}>
                 <h2 id={`${ids}-add`}>{copy.addTitle}</h2>
                 <div className={s.grid2}>
-                  <Field label={copy.nameLabel} hint={copy.nameHint}>
-                    {(control) => <TextInput {...control} name="currencyName" value={form.name} autoComplete="off" onChange={(event) => update({ name: event.target.value })} />}
+                  <Field label={copy.nameLabel} hint={copy.nameHint} error={fieldErrors.name}>
+                    {(control) => <TextInput {...control} name="currencyName" autoFocus value={form.name} autoComplete="off" onChange={(event) => update({ name: event.target.value })} />}
                   </Field>
-                  <Field label={copy.symbolLabel} hint={copy.symbolHint}>
+                  <Field label={copy.symbolLabel} hint={copy.symbolHint} error={fieldErrors.symbol}>
                     {(control) => <TextInput {...control} name="currencySymbol" value={form.symbol} autoComplete="off" onChange={(event) => update({ symbol: event.target.value })} />}
                   </Field>
                   <Field label={copy.decimalLabel} hint={copy.decimalHint}>
@@ -155,39 +187,11 @@ export default function CurrenciesView({ businessId, access }: { businessId: str
                 {formError ? <Notice tone="error">{formError}</Notice> : null}
                 <div className="lh-actions">
                   <Button variant="primary" type="submit" busy={creating}>{copy.create}</Button>
+                  <Button disabled={creating} onClick={close}>{messages[locale].ui.common.cancel}</Button>
                 </div>
               </form>
             </section>
           )}
-          <section className="lh-card" aria-labelledby={listTitleId}>
-            <div className={s.section}>
-              <h2 id={listTitleId}>{copy.listTitle}</h2>
-              {currencies.length === 0 ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : (
-                <ul className={s.rows} aria-labelledby={listTitleId}>
-                  {currencies.map((currency) => {
-                    const error = rowError?.id === currency.id ? rowError : null;
-                    return (
-                      <li className={s.row} key={currency.id}>
-                        <div className={s.rowMain}>
-                          <p className={s.rowTitle}>{currency.name} ({currency.symbol})</p>
-                          <p className={s.rowMeta}>{currency.isoCode ?? copy.noIso} · {currency.isStandard ? copy.standard : copy.custom} · {fill(copy.decimals, { count: currency.decimalCount })}</p>
-                          <Badge tone={currency.isActive ? "positive" : "neutral"}>{currency.isActive ? copy.active : copy.inactive}</Badge>
-                        </div>
-                        {currency.isActive && !readOnly ? (
-                          <div className={s.errorSlot}>
-                            {error ? <Notice tone="error">{error.message}</Notice> : null}
-                            <div className="lh-row-actions">
-                              <Button aria-label={fill(copy.stopFor, { name: currency.name })} busy={stoppingId === currency.id} onClick={() => void stop(currency)}>{copy.deactivate}</Button>
-                            </div>
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </section>
         </>
       )}
     </div>

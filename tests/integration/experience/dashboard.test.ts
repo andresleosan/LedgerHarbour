@@ -10,12 +10,17 @@ import { RULES_SEED, setRuleSource, type Rule } from "../../../src/modules/rules
 import { saveProfileAnswers } from "../../../src/modules/profile/service";
 import { bankAccountKey } from "../../../src/modules/ledger/standard-chart";
 import type { CloseCheck, InboxItem } from "../../../src/modules/registry/contract";
-import { createExperienceWorld, type ExperienceMode } from "../../helpers/experience/world";
+import { filingDepsFor } from "../../../src/modules/filings/deps";
+import { loadTaxDates } from "../../../src/modules/filings/load-tax-dates";
+import { createExperienceWorld, type ExperienceMode, type ExperienceWorld } from "../../helpers/experience/world";
 
 const seedWithout = (name: string) => ({ rows: (rule: string) => RULES_SEED.filter((row) => row.name === rule && row.name !== name) });
 const personalRate: Rule = { name: "tax.personal_standard_rate", value: "20/100", validFrom: "2026-01-01", startVerified: true, sourceUrl: "https://example.test/personal-rate", readOn: "2026-12-07" };
 
 const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", es: { title: id, why: "motivo", ifSkipped: "si no" }, href: "/x", urgency, dueDate: null });
+
+/** The one reading of the tax dates, which Home shows beside the dashboard. */
+const taxDates = (world: ExperienceWorld, today = "2026-12-07") => loadTaxDates(world.businessId, world.ownerId, filingDepsFor(world.persistence, { today: () => today }));
 
 function describeDashboard(mode: ExperienceMode) {
   describe(`dashboard and monthly check: ${mode}`, () => {
@@ -29,8 +34,9 @@ function describeDashboard(mode: ExperienceMode) {
         expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 0, monthPence: 0, incomplete: null });
         // Nobody has said what kind of business it is: no deadline is guessed.
         expect(dashboard.setup.done).toBe(false);
-        expect(dashboard.nextObligations).toEqual([]);
-        expect(dashboard.pending).toEqual({ totals: { unread: 0, invoices: 0, lines: 0, alerts: 0, total: 0 }, unavailableSources: 0, reading: 0 });
+        expect(await taxDates(world)).toMatchObject({ setup: { done: false }, overdue: [], before: [] });
+        expect(dashboard).toMatchObject({ hasAccounts: false, hasBank: false });
+        expect(dashboard.pending).toEqual({ totals: { unread: 0, invoices: 0, lines: 0, alerts: 0, total: 0 }, alerts: [], unavailableSources: 0, reading: 0 });
         expect(dashboard.automatic).toEqual({ papers: 0, lines: 0 });
         // A sole trader with nothing in the books: Class 2 on no profit, and income tax named as left out.
         expect(dashboard.setAside.totalPence).toBe(0);
@@ -60,14 +66,17 @@ function describeDashboard(mode: ExperienceMode) {
         expect(dashboard.setup).toEqual({ done: true, dates: "known" });
         expect(dashboard.bankBalancePence).toBe(380_000);
         expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 388_000, monthPence: 0, incomplete: null });
-        // A sole trader has deadlines in the coming year: exactly three, soonest first.
-        expect(dashboard.nextObligations).toHaveLength(3);
-        expect(dashboard.nextObligations.map((entry) => entry.dueDate)).toEqual([...dashboard.nextObligations.map((entry) => entry.dueDate)].sort());
-        expect(dashboard.nextObligations.every((entry) => entry.dueDate >= "2026-12-07")).toBe(true);
+        expect(dashboard).toMatchObject({ hasAccounts: true, hasBank: true });
+        // A sole trader has deadlines in the coming year, soonest first: Home shows the first three.
+        const { next } = await taxDates(world);
+        expect(next.length).toBeGreaterThanOrEqual(3);
+        expect(next.map((entry) => entry.dueDate)).toEqual([...next.map((entry) => entry.dueDate)].sort());
+        expect(next.every((entry) => entry.dueDate >= "2026-12-07")).toBe(true);
         // Class 2 at 12.5% of 3880.00, and income tax at the register's rate only when the register has one.
         expect(dashboard.setAside.parts).toEqual(withPersonalRate ? [{ key: "class2", pence: 48_500 }, { key: "income_tax", pence: 77_600 }] : [{ key: "class2", pence: 48_500 }]);
         expect(dashboard.setAside.assumptions.some((assumption) => assumption.key === "income_tax_not_included")).toBe(!withPersonalRate);
         expect(dashboard.pending.totals).toEqual({ unread: 0, invoices: 0, lines: 0, alerts: 4, total: 4 });
+        expect(dashboard.pending.alerts).toHaveLength(4);
       } finally {
         await world.close();
       }
@@ -77,15 +86,16 @@ function describeDashboard(mode: ExperienceMode) {
       const world = await createExperienceWorld(mode);
       try {
         await saveProfileAnswers(world.businessId, { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }] }, world.ownerId, world.deps.profileDependencies);
-        const before = await loadDashboard(world.businessId, world.ownerId, world.deps);
-        const first = before.nextObligations[0];
         const { changeObligationStatus } = await import("../../../src/modules/profile/service");
+        const before = await taxDates(world);
+        const first = before.next.find((entry) => entry.kind === "manpower_return")!;
         await changeObligationStatus(world.businessId, first.kind, first.periodKey, "ready_to_review", { actorId: world.ownerId }, world.deps.profileDependencies);
         await changeObligationStatus(world.businessId, first.kind, first.periodKey, "approved", { actorId: world.ownerId }, world.deps.profileDependencies);
+        expect((await taxDates(world)).next.map((entry) => entry.id)).toContain(first.id);
         await changeObligationStatus(world.businessId, first.kind, first.periodKey, "filed", { actorId: world.ownerId, filedOn: "2026-12-07" }, world.deps.profileDependencies);
-        const after = await loadDashboard(world.businessId, world.ownerId, world.deps);
-        expect(after.nextObligations.map((entry) => `${entry.kind}:${entry.periodKey}`)).not.toContain(`${first.kind}:${first.periodKey}`);
-        expect(after.nextObligations).toHaveLength(3);
+        const after = await taxDates(world);
+        expect(after.next.map((entry) => entry.id)).toEqual(before.next.map((entry) => entry.id).filter((id) => id !== first.id));
+        expect(after.done.map((entry) => entry.id)).toContain(first.id);
       } finally {
         await world.close();
       }

@@ -36,12 +36,12 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
   const [first, second] = expenses;
 
   await page.goto(`/business/${businessId}/settings/chart?locale=en`);
-  await expect(page.getByRole("heading", { level: 1, name: "Book categories" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Where categories add up" })).toBeVisible(firstCompile);
   await expect(page.getByRole("link", { name: /back/i })).toHaveCount(0);
 
   // The headings card: the summary counts what is left, and the add form and the groups start closed.
-  const headingsCard = page.getByRole("region", { name: "Link your workbook headings" });
-  await expect(headingsCard).toContainText(/\d+ of \d+ headings are not linked yet\./, firstCompile);
+  const headingsCard = page.getByRole("region", { name: "Link your categories" });
+  await expect(headingsCard).toContainText(/\d+ of \d+ categories are not linked yet\./, firstCompile);
   await expect(page.locator("details.lh-disclosure[open]")).toHaveCount(0);
   const costsGroup = page.locator("details.lh-disclosure").filter({ has: page.locator("summary", { hasText: /^Costs \(\d+\)$/ }) });
   await expect(costsGroup).toHaveCount(1);
@@ -52,13 +52,13 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
   await expect(premises).toHaveValue("");
   await expect(phone).toHaveValue("");
   const labelsBefore = await headingsCard.locator("label.lh-field-label").allTextContents();
-  const unconnectedBefore = Number(/(\d+) of \d+ headings are not linked/.exec(await headingsCard.innerText())![1]);
+  const unconnectedBefore = Number(/(\d+) of \d+ categories are not linked/.exec(await headingsCard.innerText())![1]);
 
   // Connect a heading: the toast names both, the count goes down, the order does not change.
   await premises.selectOption(first.key);
   await expectToast(page, `Premises now adds up into ${first.name}.`);
   await expect(premises).toHaveValue(first.key);
-  await expect(headingsCard).toContainText(unconnectedBefore > 1 ? `${unconnectedBefore - 1} of ` : "Every heading is linked.");
+  await expect(headingsCard).toContainText(unconnectedBefore > 1 ? `${unconnectedBefore - 1} of ` : "Every category is linked.");
   await expect(headingsCard.locator("label.lh-field-label")).toHaveText(labelsBefore);
   expect(Object.values((await readChart(page, businessId)).headingMap)).toContain(first.key);
 
@@ -84,14 +84,15 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
 
   // Rename a category inline; it is also what the heading select now shows.
   await costsGroup.locator("summary").click();
-  await costsGroup.getByRole("button", { name: `Rename ${first.name}` }).click();
+  await costsGroup.getByRole("button", { name: `More actions for ${first.name}`, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
   const renameInput = page.getByLabel(`New name for ${first.name}`);
   await expect(renameInput).toBeFocused();
   await renameInput.fill(`Shop premises ${suffix}`);
   await page.getByRole("button", { name: "Save" }).click();
   await expectToast(page, `Renamed to Shop premises ${suffix}.`);
-  await expect(costsGroup.getByText(`Shop premises ${suffix}`, { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Rename Shop premises ${suffix}` })).toBeFocused();
+  await expect(costsGroup.locator(".lh-row-title", { hasText: `Shop premises ${suffix}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `More actions for Shop premises ${suffix}` })).toBeFocused();
   await expect(premises.locator("option", { hasText: `Shop premises ${suffix}` })).toHaveCount(1);
 
   // Add your own category: both validation messages first, then a real save.
@@ -105,7 +106,7 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
   await addForm.getByRole("button", { name: "Add category" }).click();
   await expectToast(page, `Added: Van wash ${suffix}.`);
   await expect(premises.locator("option", { hasText: `Van wash ${suffix}` })).toHaveCount(1);
-  await expect(costsGroup.getByText(`Van wash ${suffix}`, { exact: true })).toBeVisible();
+  await expect(costsGroup.locator(".lh-row-title", { hasText: `Van wash ${suffix}` })).toBeVisible();
   await expect(costsGroup.getByText("Your own", { exact: true })).toBeVisible();
 
   // The UI gate at both widths, with the Costs group open.
@@ -121,7 +122,7 @@ test("a business without a workbook shows the empty state with a link to the wor
   await signIn(page, `chart-empty-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Chart Empty ${suffix}`);
   await page.goto(`/business/${businessId}/settings/chart?locale=en`);
-  await expect(page.getByRole("heading", { name: "No headings to link yet" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { name: "No categories to link yet" })).toBeVisible(firstCompile);
   await page.getByRole("link", { name: "Your accountant's workbook" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/workbook?locale=en`, firstCompile);
 });

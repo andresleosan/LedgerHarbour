@@ -48,10 +48,9 @@ function RuleRow({ ctx, rule, headingName, onChanged }: { ctx: Ctx; rule: Coding
       <p className={styles.rowMeta}>{text.direction[rule.direction]} · {headingName ? fill(text.codedAs, { heading: headingName }) : text.noHeading}</p>
       {error ? <Notice tone="error">{error}</Notice> : null}
       {effects ? (
-        <div className={styles.stackTight}>
-          <h4 className={styles.rowTitle}>{text.previousTitle}</h4>
-          <p className={styles.muted}>{text.previousHelp}</p>
-          {effects.length === 0 ? <p className={styles.muted}>{text.previousNone}</p> : (
+        effects.length === 0 ? <p className={styles.muted}>{text.previousNone}</p> : (
+          <Disclosure headingId={`${id}-before`} title={fill(text.previousCount, { n: effects.length })} level={3}>
+            <p className={styles.muted}>{text.previousHelp}</p>
             <ul className={styles.rows}>
               {effects.map((movement) => (
                 <li className={styles.row} key={movement.id}>
@@ -63,8 +62,8 @@ function RuleRow({ ctx, rule, headingName, onChanged }: { ctx: Ctx; rule: Coding
                 </li>
               ))}
             </ul>
-          )}
-        </div>
+          </Disclosure>
+        )
       ) : null}
     </li>
   );
@@ -82,7 +81,7 @@ export function RulesSection({ ctx }: { ctx: Ctx }) {
   return (
     <section aria-labelledby="bank-rules-title">
       <Disclosure id="rules" headingId="bank-rules-title" title={text.title} count={count}>
-        <p className={styles.muted}>{text.help}</p>
+        {list.length > 0 ? <p className={styles.muted}>{text.help}</p> : null}
         <LoadGate load={rules} copy={copy}>
           {(data) => data.length === 0 ? <p className={styles.muted}>{text.empty}</p> : (
             <ul className={styles.rows}>

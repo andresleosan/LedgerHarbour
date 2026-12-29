@@ -9,6 +9,7 @@ import { buildSyntheticTemplate, SYNTHETIC_SHEETS } from "../../fixtures/workboo
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { openLine } from "../helpers/bank-lines";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -165,7 +166,10 @@ for (const viewport of VIEWPORTS) {
       await page.reload();
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = list.getByRole("listitem").filter({ hasText: "Edit me F" });
+      // The row opens to be read; «Edit» opens the form.
       await row.locator("[data-row-for]").click({ timeout: 90_000 });
+      await expect(row.locator("form")).toHaveCount(0);
+      await row.getByRole("button", { name: /^Edit/ }).click();
       await expect(row.locator("form :focus")).toHaveCount(1);
       await row.getByLabel("Amount (£)").fill("75");
       await row.getByRole("button", { name: "Save changes" }).click();
@@ -174,6 +178,7 @@ for (const viewport of VIEWPORTS) {
       await expect(row.locator("[data-row-for]")).toBeFocused();
       // Cancel returns to the same button.
       await row.locator("[data-row-for]").click();
+      await row.getByRole("button", { name: /^Edit/ }).click();
       await row.getByRole("button", { name: "Cancel" }).click();
       await expect(row.locator("[data-row-for]")).toBeFocused();
       await context.close();
@@ -224,16 +229,17 @@ for (const viewport of VIEWPORTS) {
       await page.goto(movementsUrl(world.main.id));
       await list.getByRole("listitem").filter({ hasText: "Waiting line" }).locator("[data-row-for]").click({ timeout: 90_000 });
       await list.getByRole("link", { name: /^Give it a category/ }).click();
-      await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/movements/review`), firstCompile);
+      await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/movements/review\\?(.*&)?line=`), firstCompile);
       await context.close();
     });
 
-    test("movements: a business with no set-up is not ready; a failing load can be retried", async ({ browserWithDiagnostics: browser, diagnostics }) => {
+    test("movements: a business with no set-up is told how to start; a failing load can be retried", async ({ browserWithDiagnostics: browser, diagnostics }) => {
       const { context, page } = await open(browser);
       await page.goto(movementsUrl(world.empty.id), { timeout: 90_000 });
-      await expect(page.getByRole("heading", { name: "Not ready yet" })).toBeVisible(firstCompile);
-      await expect(page.getByRole("link", { name: "Bank and year" })).toBeVisible();
-      await expect(page.getByRole("main").getByRole("link", { name: "Import statement" })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Start with your bank statement" })).toBeVisible(firstCompile);
+      await expect(page.getByRole("main").getByRole("link", { name: "Import statement" })).toHaveAttribute("href", `/business/${world.empty.id}/movements/import?locale=en`);
+      await expect(page.getByRole("main").getByRole("button", { name: "Add account" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Add movement" })).toHaveCount(0);
 
       // Chromium logs the interception's 500 as a console error: it is the one this test provokes.
       diagnostics.allowConsoleError(/Failed to load resource/i, 3);
@@ -273,14 +279,14 @@ for (const viewport of VIEWPORTS) {
       await expect(step2.getByLabel("Date column")).toHaveValue("0");
 
       await step2.getByRole("button", { name: "Import 4 lines" }).click();
-      await expect(step1.getByRole("status")).toContainText("4 lines imported.");
+      await expect(page.locator("#main").getByRole("status").filter({ hasText: "4 lines imported." })).toBeVisible();
       await expect(step2).toHaveCount(0);
       await expect(tray.getByRole("listitem")).toHaveCount(4);
 
-      // The same file again: nothing is new, so the button is off and says why.
+      // The same file again: nothing is new, so there is no button and it says why.
       await page.locator("#statement-file").setInputFiles(file);
-      await expect(step2.getByRole("button", { name: "Import 0 lines" })).toBeDisabled();
-      await expect(step2).toContainText("There are no new lines to import.");
+      await expect(step2).toContainText("You already have all of these.");
+      await expect(step2.getByRole("button", { name: /^Import/ })).toHaveCount(0);
       await context.close();
     });
 
@@ -293,9 +299,9 @@ for (const viewport of VIEWPORTS) {
       const fee = rows.filter({ hasText: "Bank fee" });
       // Only the open row shows its controls.
       await expect(page.getByLabel("What is it?")).toHaveCount(0);
-      await fee.getByRole("button", { name: /^(Choose|Something else)/ }).click();
+      await openLine(fee);
       await fee.getByLabel("What is it?").fill("Premises");
-      await fee.getByRole("button", { name: "Premises", exact: true }).click();
+      await fee.getByRole("group", { name: "Categories", exact: true }).getByRole("button", { name: "Premises", exact: true }).click();
       await expect(rows).toHaveCount(3, firstCompile);
       await expect(page.getByTestId("review-filed")).toContainText("Premises");
       // The keyboard lands on the row now at that place.
@@ -310,7 +316,7 @@ for (const viewport of VIEWPORTS) {
 
       const dialog = page.getByRole("dialog");
       const takings = rows.filter({ hasText: "Card takings" });
-      await takings.getByRole("button", { name: /^(Choose|Something else)/ }).click();
+      await openLine(takings);
       await takings.getByRole("button", { name: /^Delete the line/ }).click();
       await expect(dialog).toContainText("Delete this statement line?");
       await expect(dialog).toContainText("Card takings");
@@ -333,7 +339,7 @@ for (const viewport of VIEWPORTS) {
       await expect(step1.getByRole("alert")).toContainText("This file is too big");
       await page.locator("#statement-file").setInputFiles({ name: "broken.csv", mimeType: "text/csv", buffer: Buffer.from("Date,Description,Amount\r\n\"never closed,1.00\r\n") });
       await expect(step1.getByRole("alert")).toContainText("This file is not a valid CSV");
-      await expect(step1.getByRole("button", { name: "Choose file" })).toBeVisible();
+      await expect(step1.getByRole("button", { name: "Change file" })).toBeVisible();
       await context.close();
     });
   });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { messages } from "@/i18n/config";
 import { t } from "@/modules/experience/text";
 import { formatDate } from "@/ui/format";
 import { humanLabel, labelFrom } from "@/ui/labels/human-label";
@@ -34,6 +35,7 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
   const [loadFailed, setLoadFailed] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   // The projects list is refused to some roles; the page then shows only the read-only notice.
@@ -60,6 +62,8 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
 
   const retry = () => { setLoadFailed(false); setProjects(null); void load(); };
 
+  const close = () => { setAsking(false); setName(""); setNameError(null); setFormError(null); requestAnimationFrame(() => document.getElementById("project-ask")?.focus()); };
+
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setNameError(null); setFormError(null);
@@ -80,7 +84,7 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
         throw new Error("submit");
       }
       const requested = name.trim();
-      setName("");
+      close();
       await load();
       toast.show({ message: tp("sent", { name: requested }) });
     } catch {
@@ -96,53 +100,56 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
     rejected: tp("status.rejected"),
     suspended: tp("status.suspended"),
   };
+  const askButton = <Button id="project-ask" onClick={() => setAsking(true)}>{tp("addTitle")}</Button>;
   const role = humanLabel("role", access?.role ?? "", locale);
 
   return (
-    <div className={s.page}>
+    <div className="lh-page">
       <PageHeader title={tp("title")} description={tp("description")} />
       {readOnly ? <Notice tone="info">{tp("readOnly", { role })}</Notice> : null}
       {listHidden ? null : loadFailed ? (
-        <ErrorState title={tp("loadError")} body="" retry={{ label: tp("retry"), onClick: retry }} />
+        <ErrorState title={tp("loadError")} retry={{ label: tp("retry"), onClick: retry }} />
       ) : projects === null ? (
         <LoadingState label={tp("title")} />
       ) : (
         <>
-          {readOnly ? null : (
+          {projects.length === 0 ? asking ? null : <EmptyState title={tp("emptyTitle")} body={tp("empty")} action={readOnly ? undefined : askButton} /> : (
+            <section className="lh-card" aria-labelledby={listTitleId}>
+              <div className={s.section}>
+                <h2 id={listTitleId}>{tp("listTitle")}</h2>
+                <ul className={s.rows} aria-labelledby={listTitleId}>
+                    {projects.map((project) => (
+                      <li className={`${s.row} project-row`} key={project.id}>
+                        <div className={s.rowMain}>
+                          <h3 className={s.rowTitle}>{project.name}</h3>
+                          <p className={s.rowMeta}>{tp("askedOn", { date: formatDate(project.createdAt.slice(0, 10), locale) })}</p>
+                          {project.statusReason ? <p className={s.rowMeta}>{project.statusReason}</p> : null}
+                        </div>
+                        <span className="project-status">
+                          <Badge tone={STATUS_TONE[project.status] ?? "neutral"}>{labelFrom(statusWords, project.status, tp("status.unknown"))}</Badge>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                {readOnly || asking ? null : <div>{askButton}</div>}
+              </div>
+            </section>
+          )}
+          {readOnly || !asking ? null : (
             <section className="lh-card" aria-labelledby={`${ids}-add`}>
-              <form className={s.section} ref={formRef} noValidate onSubmit={(event) => void submit(event)}>
+              <form className={`${s.section} lh-measure`} ref={formRef} noValidate onKeyDown={(event) => { if (event.key === "Escape" && !busy) { event.preventDefault(); close(); } }} onSubmit={(event) => void submit(event)}>
                 <h2 id={`${ids}-add`}>{tp("addTitle")}</h2>
                 {formError ? <Notice tone="error">{formError}</Notice> : null}
-                <div className={s.inlineAdd}>
-                  <Field label={tp("label")} hint={tp("hint")} error={nameError}>
-                    {(control) => <TextInput {...control} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />}
-                  </Field>
+                <Field label={tp("label")} hint={tp("hint")} error={nameError}>
+                  {(control) => <TextInput {...control} autoFocus value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />}
+                </Field>
+                <div className="lh-actions">
                   <Button variant="primary" type="submit" busy={busy} busyLabel={tp("submitting")}>{tp("submit")}</Button>
+                  <Button disabled={busy} onClick={close}>{messages[locale].ui.common.cancel}</Button>
                 </div>
               </form>
             </section>
           )}
-          <section className="lh-card" aria-labelledby={listTitleId}>
-            <div className={s.section}>
-              <h2 id={listTitleId}>{tp("listTitle")}</h2>
-              {projects.length === 0 ? <EmptyState title={tp("emptyTitle")} body={tp("empty")} /> : (
-                <ul className={s.rows} aria-labelledby={listTitleId}>
-                  {projects.map((project) => (
-                    <li className={`${s.row} project-row`} key={project.id}>
-                      <div className={s.rowMain}>
-                        <h2 className={s.rowTitle}>{project.name}</h2>
-                        <p className={s.rowMeta}>{tp("askedOn", { date: formatDate(project.createdAt.slice(0, 10), locale) })}</p>
-                        {project.statusReason ? <p className={s.rowMeta}>{project.statusReason}</p> : null}
-                      </div>
-                      <span className="project-status">
-                        <Badge tone={STATUS_TONE[project.status] ?? "neutral"}>{labelFrom(statusWords, project.status, tp("status.unknown"))}</Badge>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
         </>
       )}
     </div>

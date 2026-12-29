@@ -112,7 +112,7 @@ function registerInvoiceReview(viewport: GateViewport) {
     const page = await context.newPage();
     // LH-082: an invoice to review opens on the simple screen; "view=form" is the full form these tests check.
     await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en&view=form`, { timeout: 90_000 });
-    await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+    await expect(page.getByRole("heading", { name: "What we read" })).toBeVisible(firstCompile);
     return { context, page };
   }
 
@@ -121,16 +121,16 @@ function registerInvoiceReview(viewport: GateViewport) {
   test.describe(`${viewport.name} invoice review`, () => {
     test("the title, the badge, the field types and the original document", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await openReview(browser, seed.invoices.preview);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice from LedgerHarbour Demo Supplier");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("LedgerHarbour Demo Supplier");
       await expect(page.getByTestId("review-state")).toHaveText("To review");
-      await expect(page.getByText("Low confidence").first()).toBeVisible();
+      await expect(page.getByText("We are not sure we read this right").first()).toBeVisible();
       await expect(page.getByLabel("Total", { exact: true })).toHaveAttribute("inputmode", "decimal");
       await expect(page.getByLabel("Invoice date", { exact: true })).toHaveAttribute("type", "date");
-      await expect(page.getByRole("link", { name: "Download original document" })).toHaveAttribute("href", /\/api\/documents\/[^/]+\/download$/);
+      await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", /\/api\/documents\/[^/]+\/download$/);
 
       // LH-082: a link at every width. Chrome draws an embedded, sandboxed PDF blank, which left the box empty at 1280 px.
       await expect(page.locator("object")).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Open the original document" })).toHaveAttribute("href", /\/download\?inline=1$/);
+      await expect(page.getByRole("link", { name: wide ? /^Open the original/ : /^See the paper/ })).toHaveAttribute("href", /\/download\?inline=1$/);
 
       // The route answers inline only for the flag, and says how it is sandboxed.
       const { documentDownloadUrl } = await reviewOf(page, seed.invoices.preview);
@@ -155,10 +155,11 @@ function registerInvoiceReview(viewport: GateViewport) {
 
     test("a JPEG shows as an image that decoded", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await openReview(browser, seed.invoices.jpeg);
+      // On a phone the paper is a strip that opens over the page.
+      if (!wide) await page.getByRole("button", { name: "See the paper" }).click();
       const image = page.getByRole("img", { name: /^Original document: / });
       await expect(image).toBeVisible();
       await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-      if (!wide) await expect(page.getByText("See the original document")).toBeVisible();
       await context.close();
     });
 
@@ -171,8 +172,8 @@ function registerInvoiceReview(viewport: GateViewport) {
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expectToast(page, "Invoice approved.");
       expect((await reviewOf(page, seed.invoices.unsaved)).invoice.supplier).toBe("Unsaved Supplier Ltd");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice from Unsaved Supplier Ltd");
-      await expect(page.getByTestId("review-state")).toHaveText("Approved");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Unsaved Supplier Ltd");
+      await expect(page.getByTestId("review-state")).toHaveText("In your books");
       await context.close();
     });
 
@@ -206,20 +207,20 @@ function registerInvoiceReview(viewport: GateViewport) {
 
     test("an invoice with a stored category and a low-confidence supplier is saved first, then approved", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await openReview(browser, seed.invoices.stored);
-      await expect(page.getByText("Low confidence").first()).toBeVisible();
+      await expect(page.getByText("We are not sure we read this right").first()).toBeVisible();
       await page.getByRole("button", { name: "Approve invoice" }).click();
       await page.getByLabel("Not paid yet").check();
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expectToast(page, "Invoice approved.");
-      await expect(page.getByTestId("review-state")).toHaveText("Approved");
+      await expect(page.getByTestId("review-state")).toHaveText("In your books");
       await context.close();
     });
 
     test("categories: save, split between two, a split that does not add up, payment, change payment and void", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await openReview(browser, seed.invoices.coding);
       await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
-      await page.getByRole("button", { name: "Save correction" }).click();
-      await expectToast(page, "Correction saved.");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expectToast(page, "Saved.");
       await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
 
       await page.getByRole("button", { name: "Split between categories" }).click();
@@ -227,21 +228,22 @@ function registerInvoiceReview(viewport: GateViewport) {
       await page.getByLabel("Amount 1").fill("100.00");
       await page.getByLabel("Amount 2").fill("10");
       await expect(page.getByText("Left to assign: £10.00")).toBeVisible();
-      await page.getByRole("button", { name: "Save correction" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByTestId("coding-error")).toContainText("left to assign must be £0.00");
       await runUiGates(page, width, { wholePage: true });
       await page.getByLabel("Amount 2").fill("20");
-      await page.getByRole("button", { name: "Save correction" }).click();
-      await expectToast(page, "Correction saved.");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expectToast(page, "Saved.");
       await expect(page.getByTestId("coding-error")).toHaveCount(0);
 
       // Payment from the account: the step opens with the invoice's date and total.
       await page.getByRole("button", { name: "Approve invoice" }).click();
       await expect(page.getByText("How was it paid?")).toBeFocused();
-      await page.getByLabel("From a business account").check();
-      await page.getByLabel("Account", { exact: true }).selectOption({ label: "Main bank (bank)" });
-      await expect(page.getByLabel("Date paid")).toHaveValue("2026-08-01");
-      await expect(page.getByLabel("Amount taken (£)")).toHaveValue("120.00");
+      await page.getByRole("radio", { name: "Main bank" }).check();
+      await expect(page.getByText("Paid on 1 Aug 2026, £120.00")).toBeVisible();
+      await page.getByText("Change date or amount").click();
+      await expect(page.getByLabel("Paid on")).toHaveValue("2026-08-01");
+      await expect(page.getByLabel("Amount taken")).toHaveValue("120.00");
       await runUiGates(page, width, { wholePage: true });
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expectToast(page, "Invoice approved.");
@@ -263,7 +265,7 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expect(dialog).toContainText("its payment is removed from your movements");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.getByTestId("review-state")).toHaveText("Approved");
+      await expect(page.getByTestId("review-state")).toHaveText("In your books");
       await page.getByRole("button", { name: "Void invoice" }).click();
       await dialog.getByRole("button", { name: "Void invoice" }).click();
       await expectToast(page, "Invoice voided.");
@@ -271,7 +273,7 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expect(page.getByTestId("review-state")).toHaveText("Voided");
       await expect(page.getByLabel("Supplier", { exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Review again" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Save correction" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Change payment|Mark as paid|^Void invoice$/ })).toHaveCount(0);
       await runUiGates(page, width, { wholePage: true });
       await context.close();

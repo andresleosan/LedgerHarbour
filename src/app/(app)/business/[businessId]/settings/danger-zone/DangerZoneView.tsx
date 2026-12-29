@@ -16,7 +16,7 @@ import s from "../_lib/settings.module.css";
 export default function DangerZoneView({ businessId, access }: { businessId: string; access: PageAccess | null }) {
   const { locale, hrefFor } = useUrlLocale();
   return (
-    <div className={s.page}>
+    <div className="lh-page">
       <PageHeader title={t(locale, "members.danger.title")} />
       {access?.isOwner ? (
         <section className="lh-card" aria-labelledby="backup-title">
@@ -26,12 +26,12 @@ export default function DangerZoneView({ businessId, access }: { businessId: str
             <div className="lh-actions"><ButtonLink variant="primary" href={`/api/businesses/${businessId}/archive`} download>{t(locale, "archive.download")}</ButtonLink></div>
           </div>
         </section>
-      ) : null}
+      ) : access ? <p className={s.hint}>{t(locale, "members.danger.ownerOnly")}</p> : null}
       <section className="lh-card" aria-labelledby="closing-title">
         <div className={s.section}>
-          <div className={s.statusLine}>
-            <h2 id="closing-title">{t(locale, "members.danger.closingTitle")}</h2>
-            {access ? <Badge tone={access.businessOpen ? "positive" : "warning"}>{t(locale, access.businessOpen ? "members.danger.badgeOpen" : "members.danger.badgePaused")}</Badge> : null}
+          <div className="lh-row-actions">
+            <h2 className={s.sectionTitle} id="closing-title">{t(locale, "members.danger.closingTitle")}</h2>
+            {access && !access.businessOpen ? <Badge tone="warning">{t(locale, "members.danger.badgePaused")}</Badge> : null}
           </div>
           {access && !access.businessOpen ? <Notice tone="warning">{t(locale, "members.danger.statusPaused")}</Notice> : null}
           <p className={s.line}>{t(locale, "members.danger.whoBody")}</p>

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { messages } from "@/i18n/config";
 import type { ReaderAutoAcceptView } from "@/modules/worker/auto-accept-setting";
 import type { ReaderPrivacyView } from "@/modules/worker/privacy";
-import { Badge, Button, ChoiceCards, ErrorState, LoadingState, Notice, PageHeader, useToast } from "@/ui/primitives";
+import { Button, ChoiceCards, ErrorState, LoadingState, Notice, PageHeader, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import type { PageAccess } from "../_lib/page-access";
@@ -92,9 +92,10 @@ export default function ReaderView({ businessId, access }: { businessId: string;
     }
   };
 
-  const state = status === null || status === "error" ? null : !status.enabled ? "notSetUp" : status.online ? "online" : "offline";
-  const tone = state === "online" ? "positive" : state === "offline" ? "warning" : "neutral";
+  const known = status === "error" ? null : status;
+  const offline = known !== null && known.enabled && !known.online;
   const canChange = privacy !== null && privacy !== "error" && privacy.canChange && access?.canEdit !== false;
+  const nothingToDecide = privacy !== null && privacy !== "error" && !privacy.hybridAllowed && privacy.mode === "local";
   const canChangeAuto = auto !== null && auto !== "error" && auto.canChange && access?.canEdit !== false;
 
   const more = (items: readonly string[]) => (
@@ -103,48 +104,15 @@ export default function ReaderView({ businessId, access }: { businessId: string;
       <ul className={s.infoList}>{items.map((item) => <li key={item}>{item}</li>)}</ul>
     </details>
   );
+  const checkAgain = <Button onClick={() => void loadStatus()}>{copy.checkAgain}</Button>;
   const failed = (retry: () => Promise<void>) => <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void retry() }} />;
 
   return (
-    <div className={s.page}>
+    <div className="lh-page">
       <PageHeader title={copy.title} description={copy.description} />
 
-      <div className={s.statusLine}>
-        {status === null ? <LoadingState label={copy.statusLoading} rows={1} /> : null}
-        {status === "error" ? <Notice tone="error">{copy.statusError}</Notice> : null}
-        {state ? <p className={s.statusText} role="status"><Badge tone={tone}>{copy.status[state]}</Badge> <span>{copy.statusText[state]}</span></p> : null}
-        {status === "error" || state === "offline" ? <Button variant="quiet" onClick={() => void loadStatus()}>{copy.checkAgain}</Button> : null}
-      </div>
-
-      <section className="lh-card" aria-labelledby="reader-privacy-title">
-        <div className={s.section}>
-          <h2 id="reader-privacy-title">{copy.privacyTitle}</h2>
-          {privacy === null ? <LoadingState label={copy.privacyTitle} rows={2} /> : null}
-          {privacy === "error" ? failed(loadPrivacy) : null}
-          {privacy !== null && privacy !== "error" ? (
-            <>
-              {privacy.hybridAllowed && privacy.mode === "local" && canChange ? (
-                <Notice tone="info" title={copy.suggestTitle} action={<Button variant="primary" busy={saving} onClick={() => void choose("hybrid")}>{copy.suggestAction}</Button>}>{copy.suggestBody}</Notice>
-              ) : null}
-              <ChoiceCards
-                name="reader-privacy"
-                labelledBy="reader-privacy-title"
-                value={privacy.mode}
-                disabled={saving || !canChange}
-                error={saveError}
-                onChange={(mode) => void choose(mode as Mode)}
-                options={[
-                  { value: "hybrid", label: copy.hybrid, badge: privacy.hybridAllowed ? copy.hybridBadge : undefined, description: copy.hybridHelp, disabled: !privacy.hybridAllowed },
-                  { value: "local", label: copy.local, description: copy.localHelp },
-                ]}
-              />
-              {!privacy.hybridAllowed ? <p className={s.hint}>{copy.hybridNotAllowed}</p> : null}
-              {!canChange ? <p className={s.hint}>{copy.readOnly}</p> : null}
-              {more(copy.privacyMore)}
-            </>
-          ) : null}
-        </div>
-      </section>
+      {status === "error" ? <Notice tone="error" action={checkAgain}>{copy.statusError}</Notice> : null}
+      {offline ? <Notice tone="warning" action={checkAgain}>{copy.offlineBody}</Notice> : null}
 
       {/* LH-082 (AUT-4): whether a reading with no doubts enters the books without waiting for the owner. */}
       <section className="lh-card" aria-labelledby="reader-auto-title">
@@ -167,11 +135,42 @@ export default function ReaderView({ businessId, access }: { businessId: string;
                 ]}
               />
               {!canChangeAuto ? <p className={s.hint}>{copy.readOnly}</p> : null}
-              {more(copy.autoMore)}
+              {known?.enabled === false ? <p className={s.hint}>{copy.autoNotYet}</p> : null}
+              {more(known?.online ? [`${copy.status.online}. ${copy.statusText.online}`, ...copy.autoMore] : copy.autoMore)}
             </>
           ) : null}
         </div>
       </section>
+
+      {/* With nothing to decide there is no question: only what happens. */}
+      {nothingToDecide ? <p className={s.hint}>{copy.hybridNotAllowed}</p> : (
+        <section className="lh-card" aria-labelledby="reader-privacy-title">
+          <div className={s.section}>
+            <h2 id="reader-privacy-title">{copy.privacyTitle}</h2>
+            {privacy === null ? <LoadingState label={copy.privacyTitle} rows={2} /> : null}
+            {privacy === "error" ? failed(loadPrivacy) : null}
+            {privacy !== null && privacy !== "error" ? (
+              <>
+                <ChoiceCards
+                  name="reader-privacy"
+                  labelledBy="reader-privacy-title"
+                  value={privacy.mode}
+                  disabled={saving || !canChange}
+                  error={saveError}
+                  onChange={(mode) => void choose(mode as Mode)}
+                  options={[
+                    { value: "hybrid", label: copy.hybrid, badge: privacy.hybridAllowed ? copy.hybridBadge : undefined, description: copy.hybridHelp, disabled: !privacy.hybridAllowed },
+                    { value: "local", label: copy.local, description: copy.localHelp },
+                  ]}
+                />
+                {!privacy.hybridAllowed ? <p className={s.hint}>{copy.hybridNotAllowed}</p> : null}
+                {!canChange ? <p className={s.hint}>{copy.readOnly}</p> : null}
+                {more(copy.privacyMore)}
+              </>
+            ) : null}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

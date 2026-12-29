@@ -89,8 +89,9 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await page.locator('[data-nav-key="bank"]:visible').first().click();
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();
-  await expect(page.getByText("Add the business's bank or cash account and you can start.")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByRole("heading", { name: "Start with your bank statement" })).toBeVisible(firstCompile);
+  await expect(page.locator("#main").getByRole("link", { name: "Import statement" })).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
+  await expect(page.locator("#main").getByRole("button", { name: "Add account" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add movement" })).toHaveCount(0);
 
   // Setup through the API: template (headings and sheets), an open year, a bank and a cash account.
@@ -122,9 +123,8 @@ test("owner records income, drawings, bank charges and transfers without an invo
 
   // Income: typed positive, shown as money in; the form resets keeping account and date.
   await add.getByRole("radio", { name: "Money came in" }).check();
-  await expect(add).toContainText("This will be recorded as money in.");
   const today = await add.getByLabel("Date").inputValue();
-  expect(await add.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Income", "Cost of sales", "Expenses", "Assets", "Liabilities", "Equity"]);
+  expect(await add.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Income", "Cost of sales", "Costs", "Assets", "Liabilities", "Equity"]);
   await expect(add.getByLabel("Category", { exact: true })).toHaveValue("");
   await addMovement(add, "Money came in", { account: "Barclays", amount: "120", category: "Sales", narrative: "Card takings" });
   await expect(row("Card takings")).toHaveCount(1, firstCompile);
@@ -142,7 +142,8 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(row("Cash for me")).toContainText("-£45.00 out");
   await openForm(page);
   await add.getByRole("radio", { name: "The bank charged me" }).check();
-  await expect(add).toContainText("This will be recorded as money out.");
+  // What a bank charge is called is already written.
+  await expect(add.getByLabel(/^Description/)).toHaveValue("Bank charges");
   await addMovement(add, "The bank charged me", { account: "Barclays", amount: "7.5", category: "Premises", narrative: "Monthly fee" });
   await expect(row("Monthly fee")).toContainText("-£7.50 out");
   await expect.poll(balance(page, "Barclays")).toEqual(["£1,000.00", "£120.00", "£7.50", "£1,112.50"]);
@@ -179,6 +180,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   // Editing one leg edits the whole transfer.
   const editButton = legs.filter({ hasText: "+£200.00 in" }).locator("[data-row-for]");
   await editButton.click();
+  await legs.filter({ hasText: "+£200.00 in" }).getByRole("button", { name: /^Edit/ }).click();
   const editing = list.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Save changes" }) });
   // The keyboard goes into the edit form when it opens, and back to the row when it closes.
   await expect(editing.locator("form").locator(":focus")).toHaveCount(1);

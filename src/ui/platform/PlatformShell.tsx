@@ -48,7 +48,7 @@ export default function PlatformShell({ children, identity, locale, firebaseConf
               <Link href={hrefFor("/admin/administrators")} aria-current={pathname.startsWith("/admin/administrators") ? "page" : undefined}>{copy.administrators}</Link>
             </nav>
             <div className="platform-user">
-              <LanguageSwitcher locale={activeLocale} labels={{ ariaLabel: copy.languageLabel, english: copy.localeEnglish, spanish: copy.localeSpanish }} />
+              <LanguageSwitcher locale={activeLocale} labels={{ ariaLabel: copy.languageLabel, english: copy.localeEnglish, spanish: copy.localeSpanish }} compact />
               <span><strong>{identity.displayName}</strong>{identity.email}</span>
               <form action={signOutAction} onSubmit={async (event) => { event.preventDefault(); forgetTab(); try { await signOutFirebase(firebaseConfig); } finally { await signOutAction(); } }}>
                 <Button type="submit" variant="secondary">{copy.signOut}</Button>

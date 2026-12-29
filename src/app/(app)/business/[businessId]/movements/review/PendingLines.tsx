@@ -15,7 +15,7 @@ import { SignedAmount, signedText } from "../SignedAmount";
 import { FiledLine } from "./FiledLine";
 import { LinePanel } from "./LinePanel";
 import styles from "./pending-lines.module.css";
-import { blankState, choiceText, forMany, groupLines, needsMore, payAtRisk, reviewErrorText, signedPence, sureTogether, undoable, withFiled, type FiledGroup, type LineGroup, type LineState } from "./pending-lines-shared";
+import { blankState, choiceText, forMany, groupLines, needsMore, payAtRisk, reviewErrorText, rowAnswers, saleAtRisk, signedPence, sureTogether, undoable, withFiled, type FiledGroup, type LineGroup, type LineState } from "./pending-lines-shared";
 import { PlacedLines } from "./PlacedLines";
 
 const PAGE = 50;
@@ -40,6 +40,10 @@ export interface PendingLinesProps {
   onChanged?: () => void;
   /** The first answer, when the page asked for it before drawing the list. */
   ahead?: Promise<Response>;
+  /** The movement to open on arrival, from a link to it. */
+  line?: string;
+  /** How many wait, each time the list is read. */
+  onTotal?: (total: number) => void;
 }
 
 /**
@@ -47,7 +51,7 @@ export interface PendingLinesProps {
  * confirms it, one button confirms all the ones the app is sure of, and «Otra cosa», or the whole row when nothing is
  * proposed, opens every other way to say what a line is.
  */
-export function PendingLines({ businessId, locale, limit, onChanged, ahead }: PendingLinesProps) {
+export function PendingLines({ businessId, locale, limit, onChanged, ahead, line: asked, onTotal }: PendingLinesProps) {
   const copy = messages[locale].review;
   const movementCopy = messages[locale].movements;
   const ui = messages[locale].ui;
@@ -85,6 +89,8 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   const total = useRef<number | null>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
+  const told = useRef(onTotal);
+  told.current = onTotal;
   const canEdit = queue?.canEdit ?? false;
 
   const load = useCallback(async () => {
@@ -100,6 +106,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
       total.current = next.total;
       setQueue(next);
       setLoadError(false);
+      told.current?.(next.total);
       if (before !== null && before !== next.total) changed.current?.();
     } catch {
       if (mine === latest.current) setLoadError(true);
@@ -184,10 +191,44 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
     (landing.find?.() ?? top.current)?.focus();
   }, [landing]);
 
+  /** The focus goes to the row now at that place, or to the last one. */
+  const focusRow = (at: number) => setLanding({ find: () => {
+    const rows = top.current?.querySelectorAll<HTMLElement>("[data-testid='review-line'] button");
+    return top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
+  } });
+
   const show = (id: string | null) => {
     setOpen(id);
     if (id) requestAnimationFrame(() => document.getElementById(`line-${id}`)?.focus());
   };
+
+  // After one answered by hand the next one opens. An effect, so `groups` is already the new list: the row that took the
+  // place of the one just filed. One with a proposal has its «Confirm» in sight and is left closed.
+  const [advance, setAdvance] = useState<{ at: number } | null>(null);
+  useEffect(() => {
+    if (!advance) return;
+    const next = groups[advance.at];
+    if (next && !next.proposal && canEdit) show(next.id);
+    else focusRow(advance.at);
+    setAdvance(null);
+  }, [advance]);
+
+  // A link to one line opens it, once; it may be further down than what was read first.
+  const looking = useRef(asked);
+  const [sorted, setSorted] = useState(false);
+  useEffect(() => {
+    if (!queue || !looking.current) return;
+    const found = groups.find((group) => group.lines.some((item) => item.movementId === looking.current));
+    if (!found && queue.lines.length < queue.total && shown < MAX_LIMIT) { setShown(MAX_LIMIT); return; }
+    looking.current = undefined;
+    if (!found) setSorted(queue.lines.length >= queue.total);
+    else if (found.proposal || !canEdit) setLanding({ find: () => {
+      const row = top.current?.querySelector<HTMLElement>(`[data-movement="${found.id}"]`);
+      row?.scrollIntoView({ block: "center" });
+      return row?.querySelector<HTMLElement>("button");
+    } });
+    else show(found.id);
+  }, [queue]);
 
   const propose = async (id: string) => {
     const text = stateOf(id).text.trim();
@@ -211,10 +252,15 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   const apply = async (group: LineGroup, choice: ReviewChoice, options: { ruleText?: string | null; proposal?: "accepted" | "changed" | null }) => {
     const { id } = group;
     const at = groups.indexOf(group);
+    const byHand = open === id;
     const pay = choice.kind === "category" ? payAtRisk(queue?.owed ?? [], group.lines, copy) : [];
     if (pay.length > 0 && !await confirm({
       title: copy.twiceTitle, body: fill(copy.twiceBody, { what: pay.map(({ source, itemId, label }) => choiceText({ kind: "invoice", source, itemId }, label, copy, locale)).join(copy.twiceAnd) }),
       confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "danger",
+    })) return;
+    const sale = choice.kind === "category" ? saleAtRisk(queue?.owed ?? [], group.lines) : undefined;
+    if (sale && !await confirm({
+      title: copy.twiceTitle, body: fill(copy.twiceBodySale, { what: sale.label }), confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "danger",
     })) return;
     setBusy(id);
     setResult(null);
@@ -260,11 +306,10 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
       } else toast.show({ message: copy.filed });
     }
     await load();
-    // The row is gone: the focus goes to the one that took its place.
-    if (!failure) setLanding({ find: () => {
-      const rows = top.current?.querySelectorAll<HTMLElement>("[data-testid='review-line'] button");
-      return top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
-    } });
+    // The row is gone: on to the one that took its place.
+    if (failure) return;
+    if (byHand) setAdvance({ at });
+    else focusRow(at);
   };
 
   /** Confirms a proposed answer; the owner's own words count as having changed the one that was marked. */
@@ -289,7 +334,8 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   const count = together.reduce((sum, group) => sum + group.lines.length, 0);
   const confirmAll = async () => {
     const sent = together;
-    if (!await confirm({
+    // The answers are in sight and «Undo» takes them all back; one it cannot take back is asked about first.
+    if (!sent.every((group) => undoable(group.proposal!.choice)) && !await confirm({
       title: fill(copy.allTitle, { count }), tone: "default", confirmLabel: fill(copy.confirmAll, { count }), cancelLabel: copy.cancel,
       body: (
         <ul className={styles.summary} tabIndex={0}>
@@ -495,6 +541,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
     const why = !proposal ? null : proposal.basis === "reader" || proposal.basis === "invoice" ? null : copy.basis[proposal.basis];
     const dates = many ? `${formatDate(group.lines.at(-1)!.date, locale)} – ${formatDate(line.date, locale)}` : formatDate(line.date, locale);
     const classifying = !proposal && group.lines.some((item) => queue?.classifying?.includes(item.movementId));
+    const answers = !proposal && canEdit && !isOpen ? rowAnswers(group, queue?.owed ?? []) : [];
     const text = (
       <>
         <span className={styles.name}>{title}{many && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
@@ -512,11 +559,18 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
       <li className={proposal ? styles.row : `${styles.row} ${styles.bare}`} key={id} data-testid="review-line" data-movement={id} aria-busy={busy === id || undefined}>
         {proposal || !canEdit ? <div className={styles.line}>{text}</div> : (
           // Nothing to confirm: the whole row is the way in.
-          <button type="button" className={`${styles.line} ${styles.open}`} disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>
-            <span className="sr-only">{copy.choose}: </span>
-            {text}
-            <svg className={styles.chevron} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
+          <div className={styles.bareHead}>
+            <button type="button" className={`${styles.line} ${styles.open}`} disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>
+              <span className="sr-only">{copy.choose}: </span>
+              {text}
+              <svg className={styles.chevron} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            {answers.length > 0 && (
+              <div role="group" aria-label={copy.quickAnswers} className={styles.rowAnswers}>
+                {answers.map(({ headingId, label }) => <button key={headingId} type="button" className={styles.option} title={label} disabled={disabled} onClick={() => void apply(group, { kind: "category", headingId }, { proposal: null })}>{label}{hidden}</button>)}
+              </div>
+            )}
+          </div>
         )}
         {proposal && (
           <p className={styles.answer} data-testid="review-answer" data-sure={proposal.sure}>
@@ -557,6 +611,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   return (
     <div className={styles.stack} ref={top} tabIndex={-1} data-testid="pending-lines">
       <p className="sr-only" role="status">{announced}</p>
+      {sorted && <Notice tone="info">{copy.alreadySorted}</Notice>}
       {!canEdit && limit === undefined && <Notice tone="info">{copy.readOnly}</Notice>}
       {result && (
         <Notice tone={result.failures.length === 0 ? "success" : "warning"} action={canEdit && result.filed.length > 0 ? <Button variant="quiet" busy={busy === "all"} disabled={busy !== null} onClick={() => void undoTogether()}>{copy.undo}<span className="sr-only">: {fill(copy.allDone, { count: result.filed.length })}</span></Button> : undefined}>
@@ -564,6 +619,25 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
           {result.failures.length > 0 && <ul className={styles.failures}>{result.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>}
         </Notice>
       )}
+      {canEdit && count > 1 && (
+        <div className={styles.bar}>
+          <Button variant="primary" busy={busy === "all"} busyLabel={copy.saving} disabled={busy !== null} onClick={() => void confirmAll()}>{fill(copy.confirmAll, { count })}</Button>
+        </div>
+      )}
+      {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}{!queue.readerOnline && waitingForReader ? <> <span data-testid="review-classifying-later">{copy.classifyingLater}</span></> : null}</p>}
+      <section aria-label={fill(copy.region, { count: queue.total })}>
+        {groups.length + filed.length > 0 ? (
+          <ul className={styles.list}>
+            {withFiled(groups, filed).map((item) => ("group" in item ? (
+              <FiledLine key={`filed-${item.group.id}`} title={titleOf(item.group)} place={item.place} pence={item.group.lines.filter((line) => item.movementIds.includes(line.movementId)).reduce((sum, line) => sum + signedPence(line), 0)}
+                copy={copy} amounts={movementCopy} busy={busy === item.group.id} disabled={busy !== null} error={filedErrors[item.group.id] ?? null} ruled={item.ruleId !== null} onUndo={() => void undoFiled(item)}
+                onGone={() => setFiled((current) => current.filter((other) => other !== item))} />
+            ) : row(item)))}
+          </ul>
+        )
+          : limit === undefined ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : null}
+      </section>
+      {/* Under the list, so it does not jump as a line is filed. */}
       {linked && (
         <Notice tone="success" action={<Button variant="quiet" busy={busy === "transfer"} disabled={busy !== null} onClick={() => void undoTransfer()}>{copy.undoTransfer}</Button>}>
           {fill(copy.transferLinked, { account: linked.accountName })}
@@ -589,24 +663,6 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
           {ruleError && ruleDraft === null && <p className={styles.muted}>{ruleError}</p>}
         </Notice>
       )}
-      {canEdit && count > 1 && (
-        <div className={styles.bar}>
-          <Button variant="primary" busy={busy === "all"} busyLabel={copy.saving} disabled={busy !== null} onClick={() => void confirmAll()}>{fill(copy.confirmAll, { count })}</Button>
-        </div>
-      )}
-      {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}{!queue.readerOnline && waitingForReader ? <> <span data-testid="review-classifying-later">{copy.classifyingLater}</span></> : null}</p>}
-      <section aria-label={fill(copy.region, { count: queue.total })}>
-        {groups.length + filed.length > 0 ? (
-          <ul className={styles.list}>
-            {withFiled(groups, filed).map((item) => ("group" in item ? (
-              <FiledLine key={`filed-${item.group.id}`} title={titleOf(item.group)} place={item.place} pence={item.group.lines.filter((line) => item.movementIds.includes(line.movementId)).reduce((sum, line) => sum + signedPence(line), 0)}
-                copy={copy} amounts={movementCopy} busy={busy === item.group.id} disabled={busy !== null} error={filedErrors[item.group.id] ?? null} onUndo={() => void undoFiled(item)}
-                onGone={() => setFiled((current) => current.filter((other) => other !== item))} />
-            ) : row(item)))}
-          </ul>
-        )
-          : limit === undefined ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : null}
-      </section>
       {queue.total > queue.lines.length && (limit === undefined ? (
         <div className={styles.bar}>
           <p className={styles.muted}>{fill(copy.showing, { shown: queue.lines.length, total: queue.total })}</p>

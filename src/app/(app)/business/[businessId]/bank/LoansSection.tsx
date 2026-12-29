@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
+import { withLocale } from "@/i18n/locale";
 import { formatPence } from "@/modules/accounting/money";
 import type { LoanWithBalance } from "@/modules/bank/loans";
 import { formatDate, formatMoney } from "@/ui/format";
@@ -46,8 +48,7 @@ function AddLoanForm({ ctx, noLoans, onAdded }: { ctx: Ctx; noLoans: boolean; on
     setBusy(false);
   };
 
-  return (
-    <Disclosure headingId="bank-add-loan-title" title={text.addTitle} level={3} forceOpen={noLoans || Object.keys(fields).length > 0 || error !== ""}>
+  const form = (
       <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Field label={text.lender} error={fields.lender}>
           {(control) => <TextInput {...control} maxLength={120} value={lender} disabled={busy} onChange={(event) => setLender(event.target.value)} />}
@@ -63,8 +64,9 @@ function AddLoanForm({ ctx, noLoans, onAdded }: { ctx: Ctx; noLoans: boolean; on
         {error ? <Notice tone="error">{error}</Notice> : null}
         <div className="lh-actions"><Button type="submit" variant="primary" busy={busy}>{text.add}</Button></div>
       </form>
-    </Disclosure>
   );
+  // The first one needs no button to open its form.
+  return noLoans ? form : <Disclosure headingId="bank-add-loan-title" title={text.addTitle} level={3} forceOpen={Object.keys(fields).length > 0 || error !== ""}>{form}</Disclosure>;
 }
 
 type RepayFields = { loan?: string; line?: string; capital?: string; interest?: string };
@@ -164,6 +166,7 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
 
   return (
     <Disclosure headingId="bank-repay-title" title={text.repayTitle} level={3} forceOpen={Object.keys(fields).length > 0 || error !== ""}>
+      <p className={styles.muted}>{text.quicker} <Link href={withLocale(`/business/${ctx.businessId}/movements/review`, "", ctx.locale)}>{text.toReview}</Link></p>
       <p className={styles.muted}>{text.repayHelp}</p>
       <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={flow.onSubmit((event) => void submit(event))} noValidate>
         <FormSteps
@@ -238,7 +241,7 @@ export function LoansSection({ ctx, bankAccountCount }: { ctx: Ctx; bankAccountC
       <Disclosure id="loans" headingId="bank-loans-title" title={text.title} count={count}>
         <p className={styles.muted}>{text.help}</p>
         <LoadGate load={loans} copy={copy}>
-          {(data) => data.length === 0 ? <p className={styles.muted}>{text.empty}</p> : (
+          {(data) => data.length === 0 ? (ctx.canEdit ? null : <p className={styles.muted}>{text.empty}</p>) : (
             <ul className={styles.rows}>
               {data.map((loan) => (
                 <li className={styles.row} key={loan.id}>
@@ -254,10 +257,8 @@ export function LoansSection({ ctx, bankAccountCount }: { ctx: Ctx; bankAccountC
         </LoadGate>
         {ctx.canEdit && loans.data !== null ? (
           <>
+            {owed.length > 0 ? <RepaymentForm ctx={ctx} loans={list} lines={lines} multipleAccounts={bankAccountCount > 1} onRecorded={recorded} /> : null}
             <AddLoanForm ctx={ctx} noLoans={list.length === 0} onAdded={loans.reload} />
-            {owed.length > 0
-              ? <RepaymentForm ctx={ctx} loans={list} lines={lines} multipleAccounts={bankAccountCount > 1} onRecorded={recorded} />
-              : <p className={styles.muted}>{text.addFirst}</p>}
           </>
         ) : null}
       </Disclosure>

@@ -120,12 +120,10 @@
     "contributions": "Seguridad social descontada al personal",
     "employer": "Seguridad social que pagas tú",
     "net": "Pago al personal",
-    "payToStaffLine": "Pago al personal: {amount}",
     "post": "Añadir a mis libros",
     "void": "Cancelar esta nómina",
     "payslip": "Recibo de sueldo (PDF)",
     "imported": "Importada",
-    "calculated": "Calculada",
     "draft": "Aún no está en tus libros",
     "posted": "En tus libros",
     "voidStatus": "Cancelada",
@@ -148,19 +146,20 @@
       "choose": "Marca el pago, o «Ninguno»."
     },
     "confirm": {
-      "postTitle": "¿Añadir la nómina de {month} a tus libros?",
-      "postBody": "Pago al personal: {amount}. La app anota el pago, el impuesto y la seguridad social. No paga a nadie.",
       "postNo": "Todavía no",
       "voidTitle": "¿Cancelar la nómina de {month}?",
       "voidDraftBody": "Nunca estuvo en tus libros. Se queda en la lista como cancelada.",
-      "voidPostedBody": "La app la revierte en tus libros. Si ya pagaste a tu personal, los pagos siguen en tus registros del banco.",
+      "voidPostedBody": "Sale de tus libros y queda en la lista como cancelada. Si la quieres de vuelta, calcúlala otra vez. Si ya pagaste a tu personal, los pagos siguen en tus registros del banco.",
       "voidKeep": "Conservarla"
     },
     "done": {
       "calculated": "Nómina calculada. Revísala y después añádela a tus libros.",
       "posted": "La nómina de {month} se añadió a tus libros.",
-      "voided": "La nómina de {month} está cancelada."
-    }
+      "voided": "La nómina de {month} está cancelada.",
+      "voidedPosted": "La nómina de {month} está cancelada y fuera de tus libros. Para añadirla de nuevo, calcúlala otra vez."
+    },
+    "dueLine": "Declaración y los dos pagos: {due}",
+    "payslips": "Recibos de sueldo (PDF)"
   },
   "warnings": {
     "no_rate_notice": "Sin notificación de tipo: se usó el tipo estándar.",
@@ -184,7 +183,7 @@
       "another": "No, es otro pago"
     },
     "title": "¿Ya haces la nómina en otro sitio?",
-    "description": "Pega el resumen mensual de tu otra nómina, una línea por empleado, en libras. La primera línea debe nombrar las columnas exactamente: employee, gross, itis, primary, secondary, net. Es decir: nombre del empleado, pago antes de descuentos, impuesto sobre la renta, seguridad social descontada al personal, seguridad social que pagas tú y pago al personal. La app lo añade a tus libros tal cual y no calcula nada.",
+    "description": "Pega una línea por empleado, en libras. La primera línea debe ser exactamente esta:",
     "month": "Mes",
     "payDate": "Fecha de pago",
     "csv": "Resumen mensual (CSV)",
@@ -193,11 +192,14 @@
     "done": "El resumen se añadió a tus libros.",
     "validation": {
       "csv": "Pega primero el resumen mensual."
-    }
+    },
+    "firstLine": "Primera línea",
+    "columnsTitle": "Qué es cada columna",
+    "columns": "Nombre del empleado, pago antes de descuentos, impuesto sobre la renta, seguridad social descontada al personal, seguridad social que pagas tú y pago al personal, en ese orden."
   },
   "return": {
     "title": "Declaración mensual del empleador",
-    "description": "Los datos para la declaración en línea, una fila por empleado. Vence 15 días después del fin de mes.",
+    "description": "Lo que pide la declaración en línea, persona por persona.",
     "month": "Mes",
     "show": "Mostrar las filas",
     "emptyTitle": "Sin filas este mes",
@@ -209,9 +211,19 @@
     "missingSsn": "{name}: falta el número de seguridad social",
     "unknownEmployee": "Un empleado que ya no está en tu lista",
     "fieldNames": "Los nombres de la izquierda son los que usa la declaración en línea, en el mismo orden.",
-    "fieldNamesEs": "La declaración en línea está en inglés, por eso los nombres se muestran en inglés."
+    "fieldNamesEs": "La declaración en línea está en inglés, por eso los nombres se muestran en inglés.",
+    "official": "Abrir la guía de la declaración en línea",
+    "draftTitle": "{month} aún no está en tus libros",
+    "draftBody": "Añade esa nómina a tus libros y sus datos salen aquí."
   },
-  "payments": {
-    "note": "Paga a tu personal y los dos pagos mensuales desde tu propio banco. Esta página nunca mueve dinero."
+  "next": {
+    "title": "Qué haces ahora",
+    "staff": "Paga a tu personal",
+    "tax": "Paga el impuesto sobre la renta",
+    "social": "Paga la seguridad social",
+    "return": "Envía la declaración mensual",
+    "sentOn": "Enviada el {date}",
+    "paidOn": "Pagado el {date}",
+    "mark": "¿Enviada y pagada? Márcalo en Declaraciones"
   }
 }

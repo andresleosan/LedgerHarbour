@@ -42,7 +42,7 @@ export async function createBusiness(page: Page, name: string): Promise<string> 
   await page.getByLabel("Business name").fill(name);
   const [created] = await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === "/api/businesses" && response.request().method() === "POST", { timeout: NAV_TIMEOUT }),
-    page.getByRole("button", { name: "Submit request" }).click(),
+    page.getByRole("button", { name: "Send", exact: true }).click(),
   ]);
   const id = ((await created.json()) as { id?: string }).id;
   if (!id) throw new Error(`no business id for ${name}`);
